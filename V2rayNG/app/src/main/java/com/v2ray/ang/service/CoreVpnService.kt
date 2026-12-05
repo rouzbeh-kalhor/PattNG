@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CoreVpnService : VpnService(), ServiceControl {
     private lateinit var mInterface: ParcelFileDescriptor
     private var isRunning = false
-    private var strictSession = false
+    @Volatile private var strictSession = false
 
     internal fun strictSessionReady(): Boolean = strictSession && isAlwaysOn && isLockdownEnabled
     internal fun isStrictSession(): Boolean = strictSession
@@ -220,8 +220,13 @@ class CoreVpnService : VpnService(), ServiceControl {
             configurePlatformFeatures(builder)
 
             // Create a new interface using the builder and save the parameters
-            mInterface = establishFallingBackToIpv4(ipv6, { builder.establish()!! }, ::establishWithoutIpv6) { e ->
-                LogUtil.w(AppConfig.TAG, "StartCore-VPN: establishing the VPN interface with IPv6 failed, trying without IPv6, guid=${MmkvManager.getSelectServer()}", e)
+            mInterface = if (strictSession) {
+                // In strict mode, do not silently change the requested IP-family policy.
+                requireNotNull(builder.establish()) { "Strict VPN establishment failed" }
+            } else {
+                establishFallingBackToIpv4(ipv6, { builder.establish()!! }, ::establishWithoutIpv6) { e ->
+                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: establishing the VPN interface with IPv6 failed, trying without IPv6, guid=${MmkvManager.getSelectServer()}", e)
+                }
             }
             isRunning = true
             return true
@@ -282,9 +287,14 @@ class CoreVpnService : VpnService(), ServiceControl {
         //if (MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED) == true) {
         //  builder.addDnsServer(PRIVATE_VLAN4_ROUTER)
         //} else {
-        val dnsServers = if (strictSession) listOf(AppConfig.DNS_VPN) else SettingsManager.getVpnDnsServers()
-        addVpnDnsServers(dnsServers, ipv6, { builder.addDnsServer(it) }) { server, e ->
-            LogUtil.w(AppConfig.TAG, "StartCore-VPN: skipping the VPN DNS server $server, which Android refuses, guid=${MmkvManager.getSelectServer()}", e)
+        if (strictSession) {
+            // Fixed virtual-interface DNS destination; Xray redirects port 53 to
+            // the tunneled DNS outbound. Any rejection must abort establishment.
+            builder.addDnsServer(AppConfig.DNS_VPN)
+        } else {
+            addVpnDnsServers(SettingsManager.getVpnDnsServers(), ipv6, { builder.addDnsServer(it) }) { server, e ->
+                LogUtil.w(AppConfig.TAG, "StartCore-VPN: skipping the VPN DNS server $server, which Android refuses, guid=${MmkvManager.getSelectServer()}", e)
+            }
         }
 
         //builder.setSession(V2RayServiceManager.getRunningServerName())

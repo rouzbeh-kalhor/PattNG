@@ -65,7 +65,7 @@ object CoreServiceManager {
 
     /** Written on the main thread and read by the reload thread, which tells a stop by it. */
     @Volatile
-    private var networkMonitor: NetworkMonitor? = null
+    @Volatile private var networkMonitor: NetworkMonitor? = null
     private val connectionTestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Owns the Aether warm-up wait; cancelled on every start and stop so a stale wait cannot report. */
@@ -77,7 +77,7 @@ object CoreServiceManager {
     private var aetherExitHandled = false
 
     @Volatile
-    private var isReloading = false
+    @Volatile private var isReloading = false
 
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
