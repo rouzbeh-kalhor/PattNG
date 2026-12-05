@@ -7,7 +7,7 @@ This branch is experimental. A successful CI run is a build gate, not evidence t
 - Verify that the run's head SHA matches the reviewed commit.
 - Require successful source verification, Kotlin regression tests, native build, APK signature inspection, and artifact completeness checks.
 - Download pattng-arm64-review from that run and verify SHA256SUMS in the extracted artifact.
-- The APK uses a debug signature and the upstream Play Store application ID. Do not uninstall the original application or erase its data to install this candidate. Use a disposable ARM64 device without the upstream app installed.
+- The APK uses a debug signature and independent application ID com.patterniha.pattng.review, labeled PattNG Review. Do not uninstall the original application or erase its data. Prefer a disposable ARM64 device or isolated profile. Only one VPN can be active in the same Android user/profile; test on a controlled network with the original VPN stopped. The review app does not import the original installation's private storage or Keystore keys. Future CI debug signatures may differ, so review-to-review upgrades are not yet guaranteed.
 
 ## Device and network validation
 Record device model, Android release, APK SHA256, network type, selected protocol and test result. Use test-only credentials and endpoints that you control; never include private keys, subscription URLs, raw configs or unredacted captures in public reports. Compare baseline and candidate under identical conditions.

@@ -43,6 +43,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installable beside upstream, without replacing its signing identity or data.
+            applicationIdSuffix = ".review"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

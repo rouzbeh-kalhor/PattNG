@@ -104,6 +104,9 @@ jobs:
           for lib in libgojni.so libaether.so libpsiphon-tunnel-core.so liblyrebird.so libhev-socks5-tunnel.so libhevsockstun.so; do
             unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$lib"
           done
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" > review-output/apk-badging.txt
+          grep -F "package: name='com.patterniha.pattng.review'" review-output/apk-badging.txt
+          grep -F "application-label:'PattNG Review'" review-output/apk-badging.txt
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
           (
             echo "REVIEW ONLY: debug signing; not a production release."
