@@ -2,4 +2,5 @@
 <resources>
     <string name="pattng_backup_device_bound">Encrypted backup: restore only with this installation and its original Android Keystore keys. Not a portable backup.</string>
     <string name="pattng_security_config_refused">Connection refused: invalid or insecure configuration.</string>
+    <string name="pattng_strict_config_unsupported">Strict mode supports generated WireGuard or TLS/REALITY VMess, VLESS and Trojan profiles with numeric IP endpoints and no advanced custom transport options. Aether and custom configurations are not supported in this mode.</string>
 </resources>

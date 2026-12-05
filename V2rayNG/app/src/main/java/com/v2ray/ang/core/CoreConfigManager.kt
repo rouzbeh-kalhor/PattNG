@@ -1,6 +1,7 @@
 package com.v2ray.ang.core
 
 import android.content.Context
+import android.net.InetAddresses
 import android.text.TextUtils
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -35,14 +36,19 @@ object CoreConfigManager {
     /**
      * Build the runtime configuration for normal startup.
      */
-    fun getV2rayConfig(context: Context, guid: String): ConfigResult {
+    fun getV2rayConfig(context: Context, guid: String, strict: Boolean = false): ConfigResult {
         try {
-            val configContext = CoreConfigContextBuilder.build(context, guid)
+            val configContext = CoreConfigContextBuilder.build(context, guid, routingTargets = !strict)
                 ?: return ConfigResult(
                     status = false,
                     guid = guid,
                     errorMessage = "Failed to build config context"
                 )
+            if (strict && (configContext.isCustom ||
+                    configContext.resolvedOutbounds.flatMap { it.resolvedEntries }.any { !strictEligible(it.profile) })) {
+                return ConfigResult(status = false, guid = guid,
+                    errorMessage = context.getString(R.string.pattng_strict_config_unsupported), localizedError = true)
+            }
             if (configContext.isCustom) {
                 return buildV2rayCustomConfig(configContext, routeAether = true)
             }
@@ -51,7 +57,7 @@ object CoreConfigManager {
             val dependency = AetherDependency.of(configContext.resolvedOutbounds)
             aetherFailure(context, guid, dependency)?.let { return it }
             if (takesExitNodeName(dependency, configContext.resolvedOutbounds)) return exitNodeNameFailure(context, guid)
-            val v2rayConfig = buildUnifiedConfig(configContext)
+            val v2rayConfig = buildUnifiedConfig(configContext, strict)
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             unbuiltRoutingTarget(v2rayConfig)?.let { return routingTargetFailure(context, guid, it) }
             unbuiltGroupFallback(v2rayConfig)?.let { return groupFallbackFailure(context, guid, it) }
@@ -262,7 +268,7 @@ object CoreConfigManager {
      * The analyzed outbound plan is consumed in order and converted to concrete
      * outbounds before routing, DNS, and runtime extras are assembled.
      */
-    private fun buildUnifiedConfig(configContext: CoreConfigContext): V2rayConfig {
+    private fun buildUnifiedConfig(configContext: CoreConfigContext, strict: Boolean = false): V2rayConfig {
         require(configContext.resolvedOutbounds.isNotEmpty()) { "resolvedOutbounds must not be empty for a non-CUSTOM context" }
         val primaryResolvedOutbound = configContext.resolvedOutbounds.first()
 
@@ -270,7 +276,7 @@ object CoreConfigManager {
         v2rayConfig.log.loglevel = MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL) ?: "warning"
         v2rayConfig.remarks = primaryResolvedOutbound.entry.profile.remarks
 
-        configureInbounds(v2rayConfig)
+        if (!strict) configureInbounds(v2rayConfig)
 
         if (v2rayConfig.outbounds.isNotEmpty()) {
             v2rayConfig.outbounds.removeAt(0)
@@ -293,14 +299,18 @@ object CoreConfigManager {
         }
 
         // User routing rules (policyGroupBalancerTags rewrites TAG_PROXY→balancer when main is POLICYGROUP).
-        configureRouting(configContext, v2rayConfig, policyGroupBalancerTags)
-        configureDns(configContext, v2rayConfig, policyGroupBalancerTags)
-        configureLocalDns(configContext, v2rayConfig)
-        configureRootModeDns(v2rayConfig)
+        if (strict) {
+            configureStrictRouting(v2rayConfig, policyGroupBalancerTags[AppConfig.TAG_PROXY])
+        } else {
+            configureRouting(configContext, v2rayConfig, policyGroupBalancerTags)
+            configureDns(configContext, v2rayConfig, policyGroupBalancerTags)
+            configureLocalDns(configContext, v2rayConfig)
+            configureRootModeDns(v2rayConfig)
+        }
 
         // (added by getDns / getCustomLocalDns) to use the balancer, then add
         // the catch-all balancer rule.
-        if (primaryResolvedOutbound.resolvedType == CoreResolvedType.POLICYGROUP) {
+        if (!strict && primaryResolvedOutbound.resolvedType == CoreResolvedType.POLICYGROUP) {
             if (v2rayConfig.routing.domainStrategy == "IPIfNonMatch") {
                 v2rayConfig.routing.rules.add(
                     V2rayConfig.RoutingBean.RulesBean(
@@ -320,9 +330,63 @@ object CoreConfigManager {
 
         applyObservability(v2rayConfig, balancerStrategies)
         applySpeedDisabled(v2rayConfig)
-        resolveOutboundDomainsToHosts(v2rayConfig)
+        if (!strict) resolveOutboundDomainsToHosts(v2rayConfig)
 
         return v2rayConfig
+    }
+
+    /** Narrow, explicitly supported Strict profile set; numeric endpoints avoid DNS bootstrap. */
+    private fun strictEligible(profile: ProfileItem): Boolean {
+        val server = profile.server.orEmpty().removeSurrounding("[", "]")
+        if (!InetAddresses.isNumericAddress(server) || profile.serverPort?.toIntOrNull() !in 1..65535) return false
+        if (!profile.aetherCommand.isNullOrBlank() || !profile.browserDialerMode.isNullOrBlank() ||
+            !profile.echOutbound.isNullOrBlank() || !profile.echConfigList.isNullOrBlank() ||
+            !profile.finalMask.isNullOrBlank() || !profile.xhttpExtra.isNullOrBlank() ||
+            !profile.xdriveExtra.isNullOrBlank() || !profile.xdriveSecrets.isNullOrBlank()) return false
+        if (profile.insecure == true && profile.pinnedCA256.isNullOrBlank()) return false
+        return when (profile.configType) {
+            EConfigType.WIREGUARD -> true
+            EConfigType.VLESS, EConfigType.VMESS, EConfigType.TROJAN ->
+                profile.security in setOf(AppConfig.TLS, AppConfig.REALITY) &&
+                    profile.network.orEmpty() in setOf("", "tcp", "raw", "ws", "grpc", "httpupgrade")
+            else -> false
+        }
+    }
+
+    /**
+     * No user bypass/DNS rules, local listeners, freedom outbounds or resolver bootstrap.
+     * Only the TUN enters the generated config. All DNS requests go to DoH through the
+     * selected authenticated outbound/balancer; a failed balancer drops traffic.
+     */
+    internal fun configureStrictRouting(v2rayConfig: V2rayConfig, mainBalancer: String?) {
+        v2rayConfig.inbounds.removeIf { it.protocol != "tun" || it.tag != "tun" }
+        require(v2rayConfig.inbounds.size == 1) { "Strict mode requires native Xray TUN" }
+        v2rayConfig.inbounds.single().settings?.mtu = SettingsManager.getVpnMtu()
+        v2rayConfig.outbounds.removeIf { it.protocol == "freedom" }
+        v2rayConfig.routing.domainStrategy = "AsIs"
+        v2rayConfig.routing.rules.clear()
+        v2rayConfig.routing.balancers = v2rayConfig.routing.balancers?.map {
+            it.copy(fallbackTag = AppConfig.TAG_BLOCKED)
+        }
+        v2rayConfig.dns = V2rayConfig.DnsBean(
+            servers = arrayListOf<Any>(AppConfig.DNS_PROXY),
+            tag = AppConfig.TAG_DNS,
+        )
+        v2rayConfig.outbounds.add(V2rayConfig.OutboundBean(
+            protocol = "dns", tag = "dns-out",
+            settings = V2rayConfig.OutboundBean.OutSettingsBean(userLevel = 12),
+            streamSettings = null, mux = null,
+        ))
+        v2rayConfig.routing.rules.add(V2rayConfig.RoutingBean.RulesBean(
+            inboundTag = listOf("tun"), outboundTag = "dns-out", port = "53",
+        ))
+        val primaryTag = if (mainBalancer == null) AppConfig.TAG_PROXY else null
+        v2rayConfig.routing.rules.add(V2rayConfig.RoutingBean.RulesBean(
+            inboundTag = listOf(AppConfig.TAG_DNS), outboundTag = primaryTag, balancerTag = mainBalancer,
+        ))
+        v2rayConfig.routing.rules.add(V2rayConfig.RoutingBean.RulesBean(
+            network = "tcp,udp", outboundTag = primaryTag, balancerTag = mainBalancer,
+        ))
     }
 
     /**
@@ -950,7 +1014,7 @@ object CoreConfigManager {
 
         val sharing = MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) == true
         // The standard listener must not be shared without credentials.
-        require(!sharing || !enableLocalProxy || (socksUsername != null && socksPassword != null)) {
+        require(!sharing || !enableLocalProxy || (!socksUsername.isNullOrBlank() && !socksPassword.isNullOrBlank())) {
             "LAN proxy sharing requires a SOCKS username and password"
         }
         if (!sharing) {
