@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
+import java.util.Locale
 
 private val Night = Color(0xFF08121C)
 private val Panel = Color(0xFF122231)
@@ -49,6 +50,7 @@ private val Pale = Color(0xFFE5F0F7)
 
 private suspend fun storeLiteProfile(
     transport: AetherTransport, family: AetherIpVersion, gateway: String, endpoint: AetherEndpoint?,
+    scanMode: AetherScanMode, psiphon: Boolean, country: String, autoReconnect: Boolean,
 ) = withContext(Dispatchers.IO) {
     // This is the independently installed Lite package, never the original PattNG storage.
     check(MmkvManager.encodeSettings(AppConfig.PREF_MODE, AppConfig.VPN))
@@ -62,12 +64,13 @@ private suspend fun storeLiteProfile(
     // Strict Mode in the shared engine does not yet support Aether. Pin verification is native
     // and mandatory regardless of this preference.
     check(MmkvManager.encodeSettings(ConnectionSecurity.PREF_STRICT, false))
+    check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_AUTO_RECONNECT, autoReconnect))
     check(MmkvManager.encodeRoutingRulesets(mutableListOf(
         RulesetItem(id = "lite-global", remarks = "All traffic through MASQUE",
             port = "0-65535", outboundTag = AppConfig.TAG_PROXY),
     )))
     MmkvManager.encodeServerConfig(AetherLiteProfile.GUID,
-        AetherLiteProfile.build(transport, family, gateway, endpoint))
+        AetherLiteProfile.build(transport, family, gateway, endpoint, scanMode, psiphon, country))
 }
 
 private fun classify(line: String): String? = when {
@@ -88,9 +91,14 @@ internal fun AetherLiteScreen(
     val scope = rememberCoroutineScope()
     val service by mainViewModel.uiState.collectAsStateWithLifecycle()
     val editor = remember(ctx) { AetherEditorRepository(ctx) }
-    var transport by remember { mutableStateOf(AetherTransport.HTTP3) }
+    var transport by remember { mutableStateOf(AetherTransport.HTTP2) }
     var family by remember { mutableStateOf(AetherIpVersion.DUAL) }
-    var gateway by remember { mutableStateOf(AetherLiteProfile.GATEWAY) }
+    var gateway by remember { mutableStateOf(AetherLiteProfile.ALTERNATE_GATEWAY) }
+    var scanMode by remember { mutableStateOf(AetherScanMode.BALANCED) }
+    var psiphon by remember { mutableStateOf(false) }
+    var country by remember { mutableStateOf("") }
+    var regions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var autoReconnect by remember { mutableStateOf(true) }
     var endpoint by remember { mutableStateOf<AetherEndpoint?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var identityReady by remember { mutableStateOf(false) }
@@ -101,7 +109,7 @@ internal fun AetherLiteScreen(
     val busy = operation != null
     val editable = loaded && !busy && !starting && !service.isRunning
     val test = (service.status as? MainStatus.ConnectionTest)?.result
-    val verified = service.isRunning && (test?.delayMillis ?: -1L) >= 0L
+    val verified = service.isRunning && service.liteHealth.startsWith("Healthy")
 
     LaunchedEffect(Unit) {
         try {
@@ -109,12 +117,19 @@ internal fun AetherLiteScreen(
             if (saved != null && saved.configType == EConfigType.AETHER) {
                 transport = AetherTransport.fromString(saved.aetherTransport)
                 family = AetherIpVersion.fromString(saved.aetherIpVersion)
-                gateway = saved.aetherMasqueSni.takeIf { it == AetherLiteProfile.ALTERNATE_GATEWAY }
-                    ?: AetherLiteProfile.GATEWAY
+                gateway = saved.aetherMasqueSni.takeIf { it in AetherLiteProfile.GATEWAYS }
+                    ?: AetherLiteProfile.ALTERNATE_GATEWAY
+                scanMode = AetherScanMode.fromString(saved.aetherScanMode)
+                psiphon = AetherPsiphon.fromString(saved.aetherPsiphon) == AetherPsiphon.CHAIN
+                country = (if (psiphon) saved.aetherPsiphonRegion else saved.aetherExitLoc)
+                    .orEmpty().takeIf { it in AetherLiteProfile.countries }.orEmpty()
                 endpoint = AetherEndpoint.of(saved.server, saved.serverPort)?.takeIf { AetherLiteProfile.supports(family, it) }
             }
             identityReady = AetherIdentityManager.status(ctx, AetherProtocol.MASQUE).primary != null
+            autoReconnect = MmkvManager.decodeSettingsBool(AppConfig.PREF_LITE_AUTO_RECONNECT, true)
             loaded = true
+            regions = runCatching { editor.psiphonRegions() }.getOrDefault(emptyList())
+                .filter { it in AetherLiteProfile.countries }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) {
             notice = "Local profile could not be read. Open diagnostics."
@@ -145,6 +160,7 @@ internal fun AetherLiteScreen(
             try {
                 stage = "Preparing"
                 check(editor.isCoreAvailable()) { "Aether core unavailable on this device." }
+                check(!psiphon || editor.isPsiphonAvailable()) { "Psiphon is not included in this build." }
                 check(editor.activeSession() == null) { "Stop the existing Aether session first." }
                 identityReady = AetherIdentityManager.status(ctx, AetherProtocol.MASQUE).primary != null
                 if (!identityReady) {
@@ -156,13 +172,13 @@ internal fun AetherLiteScreen(
                 }
                 if (scanOnly || endpoint == null) {
                     stage = "Scanning MASQUE gateways"
-                    val found = AetherScanner.scan(ctx, AetherLiteProfile.build(transport, family, gateway), capture)
+                    val found = AetherScanner.scan(ctx, AetherLiteProfile.build(transport, family, gateway, scanMode = scanMode, psiphon = psiphon, country = country), capture)
                     check(found != null) { reason.get() ?: "No validated gateway selected. Try another IP family or HTTP transport." }
                     check(AetherLiteProfile.supports(family, found.endpoint)) { "Scanner returned an unexpected address family." }
                     endpoint = found.endpoint
                 }
                 stage = "Saving profile"
-                val guid = storeLiteProfile(transport, family, gateway, endpoint)
+                val guid = storeLiteProfile(transport, family, gateway, endpoint, scanMode, psiphon, country, autoReconnect)
                 mainViewModel.updateSelectedGuid(guid)
                 if (scanOnly) notice = "Gateway selected. Tap Connect to verify the connection."
                 else {
@@ -213,10 +229,15 @@ internal fun AetherLiteScreen(
                             busy -> stage
                             starting -> "Starting VPN"
                             verified -> "Connection verified"
-                            service.isRunning -> "VPN active · not verified"
+                            service.isRunning && service.status is MainStatus.Connecting -> "Connecting / recovering"
+                            service.isRunning -> "VPN active · checking"
                             else -> "Disconnected"
                         }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                         Text("TLS public-key pins enforced", color = Muted, fontSize = 12.sp)
+                        if (service.isRunning) {
+                            Text(service.liteHealth.ifBlank { "Waiting for first health check" },
+                                color = if (verified) Mint else Muted, fontSize = 12.sp)
+                        }
                         if (busy || starting) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint)
                         Button(
                             onClick = {
@@ -261,11 +282,37 @@ internal fun AetherLiteScreen(
                             resetEndpoint()
                         }
                         Text("Gateway identity", color = Muted, fontSize = 12.sp)
-                        LiteOptions(listOf("WARP", "Access"), if (gateway == AetherLiteProfile.GATEWAY) 0 else 1, editable) {
-                            gateway = if (it == 0) AetherLiteProfile.GATEWAY else AetherLiteProfile.ALTERNATE_GATEWAY
+                        LiteOptions(listOf("Access", "WARP", "Web"), AetherLiteProfile.GATEWAYS.indexOf(gateway), editable) {
+                            gateway = AetherLiteProfile.GATEWAYS[it]
                             resetEndpoint()
                         }
                         Text(gateway, color = Muted, fontSize = 11.sp)
+                        Text("Scan mode", color = Muted, fontSize = 12.sp)
+                        LiteOptions(listOf("Balanced", "Verified"), if (scanMode == AetherScanMode.BALANCED) 0 else 1, editable) {
+                            scanMode = if (it == 0) AetherScanMode.BALANCED else AetherScanMode.VERIFIED
+                            resetEndpoint()
+                        }
+                        Text("Connection mode", color = Muted, fontSize = 12.sp)
+                        LiteOptions(listOf("WARP", "WARP + Psiphon"), if (psiphon) 1 else 0, editable) {
+                            psiphon = it == 1
+                            country = ""
+                            resetEndpoint()
+                        }
+                        Text("Exit country", color = Muted, fontSize = 12.sp)
+                        LiteCountryPicker(country, if (psiphon) regions else AetherLiteProfile.countries.toList(), editable) {
+                            country = it
+                            resetEndpoint()
+                        }
+                        Text(if (psiphon) "Requested Psiphon exit; availability depends on server list."
+                            else "WARP country filter; a matching exit is not guaranteed.",
+                            color = Muted, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Auto reconnect", color = Pale, fontSize = 14.sp)
+                                Text("Background checks every 30 seconds", color = Muted, fontSize = 11.sp)
+                            }
+                            Switch(checked = autoReconnect, enabled = editable, onCheckedChange = { autoReconnect = it })
+                        }
                         HorizontalDivider(color = Color(0xFF284052))
                         Text("Endpoint", color = Muted, fontSize = 12.sp)
                         Text(endpoint?.toString() ?: "Automatic · scan required", color = Pale, fontSize = 15.sp)
@@ -282,7 +329,7 @@ internal fun AetherLiteScreen(
                 }
                 Text(if (identityReady) "WARP identity available" else "WARP identity created on first scan or connect",
                     color = Muted, fontSize = 12.sp)
-                Text("IPv4/IPv6 gateway selection is independent of VPN traffic routing. HTTP/2 may not carry all UDP traffic. Leak protection has not been device-verified.",
+                Text("Health checks use HTTPS through the local VPN proxy. Country availability, UDP support, and leak protection still require device verification.",
                     color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
                 Text("Independent, unofficial Cloudflare WARP client · Aether + Xray · Review build",
                     color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
@@ -303,6 +350,29 @@ private fun LiteOptions(labels: List<String>, selected: Int, enabled: Boolean, o
                 modifier = Modifier.weight(1f),
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Mint, selectedLabelColor = Night),
             )
+        }
+    }
+}
+
+@Composable
+private fun LiteCountryPicker(value: String, codes: List<String>, enabled: Boolean, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    fun name(code: String): String = if (code.isEmpty()) "Automatic / any country" else
+        Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.ENGLISH) + " (" + code + ")"
+    val options = (codes.filter { it in AetherLiteProfile.countries } +
+        listOfNotNull(value.takeIf { it.isNotEmpty() })).distinct().sortedBy { name(it) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text(name(value))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 360.dp)) {
+            (listOf("") + options).forEach { code ->
+                DropdownMenuItem(text = { Text(name(code)) }, onClick = {
+                    expanded = false
+                    onSelect(code)
+                })
+            }
         }
     }
 }

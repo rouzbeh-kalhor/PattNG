@@ -29,6 +29,7 @@ data class MainUiState(
     val selectedGuid: String? = null,
     val isRunning: Boolean = false,
     val isTesting: Boolean = false,
+    val liteHealth: String = "",
     val status: MainStatus = MainStatus.Disconnected,
     val searchQuery: String = "",
     val locateTarget: LocateTarget? = null,
@@ -106,6 +107,7 @@ sealed class MainServiceEvent {
     data object StateStartSuccess : MainServiceEvent()
     data class StateStartFailure(val message: String? = null) : MainServiceEvent()
     data class StateConnecting(val message: String) : MainServiceEvent()
+    data class LiteHealth(val message: String) : MainServiceEvent()
     data object StateStopSuccess : MainServiceEvent()
     data class MeasureDelayResult(val result: ConnectionTestResult, val requestId: String) : MainServiceEvent()
     data class MeasureDelayCancelled(val requestId: String) : MainServiceEvent()

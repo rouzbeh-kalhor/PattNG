@@ -9,8 +9,16 @@ A separate installable APK built from the tested PattNG review source, with a de
 - Two explicit gateway SNI choices correspond to the upstream service name and a name mentioned in its embedded pin set. Pin verification stays mandatory; a missing or rotated pin, blocked network, or TLS failure may prevent connection. No trust-on-first-use, insecure fallback, or claim of live connectivity is made.
 - Scan cancellation uses the existing process lifecycle. Do not scan while a VPN session is running on the same identity.
 - The app is intended for full-tunnel IPv4 and IPv6 traffic (separate from gateway address family); actual DNS/IPv6 leak and UDP tests are required. Standard mode is used because the shared engine's Strict Mode does not yet support Aether.
-- Omits Psiphon and Lyrebird native binaries from the Lite CI build. Shares the original Kotlin sources and Xray core, so this is a focused UI and smaller dependency set, not a minimal standalone core or measured binary-size claim.
+- Includes Psiphon for optional country selection; Lyrebird remains omitted. Shares the original Kotlin sources and Xray core, so this is a focused UI and smaller dependency set, not a minimal standalone core or measured binary-size claim.
 - CI uses an ARM64 debug-signed APK with independently verified package/label, existing regression suite and added profile tests. Install separately. Debug signing can differ across runs; do not delete the original or assume review upgrades work.
 - Build: Actions → Aether Lite review build → aether-lite-arm64-review. Only publish a production release after device tests and stable signing.
 
 No device/network test or completed CI run is asserted by this document.
+
+## 0.2 review
+
+Fresh installs default to HTTP/2, dual gateway family, Access SNI and Balanced scanning. Existing saved selections remain intact. Chrome fingerprint is explicit, using the existing typed generator rather than imported shell commands. The Web SNI is available, but mandatory certificate pins can reject it. WARP country is a native exit filter; Psiphon requests a final exit region from the signed bundled/remembered server list. Neither promises that a country is available. The app deliberately does not inherit direct routes or cleartext policy from external JSON profiles.
+
+The VPN service checks the local proxied HTTPS path every 30 seconds after initial warm-up (first check after 10 seconds, up to 90 seconds of warm-up grace). Three failed checks, or an exited Aether child, permit a single in-place reload with a 30/60/120/240-second bounded cooldown. It shares the existing network-handover gate and stops checking on deliberate disconnect or VPN teardown. Auto reconnect is enabled by default and can be turned off before connecting. Probe destinations are gstatic generate_204 and Cloudflare trace, without direct fallback. A successful response proves this probe, not general leak safety. Full service/OS termination, VPN permission revocation and unrecoverable Xray reload failures remain outside the watchdog; Android Always-on VPN is needed for system-level recovery. A connected UI is not a leak-test result.
+
+New profile and policy tests are included; device tests and CI results must be checked separately. Debug signing may differ between APKs.

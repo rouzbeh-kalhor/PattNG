@@ -219,6 +219,9 @@ class MainViewModel(
                 }
             }
 
+            is MainServiceEvent.LiteHealth -> {
+                if (uiState.value.isRunning) _uiState.update { it.copy(liteHealth = event.message) }
+            }
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
             is MainServiceEvent.MeasureDelayResult -> {
                 // PattNG: the delay, then the IP lookup, of this request only; a late reply to an older one changes nothing.
@@ -1118,6 +1121,7 @@ class MainViewModel(
         _uiState.update { state ->
             state.copy(
                 isRunning = running,
+                liteHealth = if (running && state.isRunning) state.liteHealth else "",
                 isTesting = testRequests.isTesting,
                 status = runningStatus(state.status, state.isRunning, running, clearTestingText)
             )

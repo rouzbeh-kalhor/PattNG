@@ -2,17 +2,16 @@ package com.v2ray.ang.ui.mobile.main
 
 import com.v2ray.ang.dto.AetherEndpoint
 import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.enums.AetherProtocol
-import com.v2ray.ang.enums.AetherTransport
-import com.v2ray.ang.enums.AetherIpVersion
-import com.v2ray.ang.enums.AetherScanMode
-import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.enums.*
+import java.util.Locale
 
 internal object AetherLiteProfile {
     const val GUID = "ae7e0000000000000000000000000001"
     const val GATEWAY = "consumer-masque.cloudflareclient.com"
-    // Aether's pinned gateway certificate set also names this identity.
     const val ALTERNATE_GATEWAY = "cloudflareaccess.com"
+    const val WEB_GATEWAY = "www.cloudflare.com"
+    val GATEWAYS = listOf(ALTERNATE_GATEWAY, GATEWAY, WEB_GATEWAY)
+    val countries = Locale.getISOCountries().toSet()
 
     fun supports(family: AetherIpVersion, endpoint: AetherEndpoint): Boolean =
         when (family) {
@@ -22,22 +21,33 @@ internal object AetherLiteProfile {
         }
 
     fun build(
-        transport: AetherTransport,
-        family: AetherIpVersion,
-        gateway: String,
+        transport: AetherTransport = AetherTransport.HTTP2,
+        family: AetherIpVersion = AetherIpVersion.DUAL,
+        gateway: String = ALTERNATE_GATEWAY,
         endpoint: AetherEndpoint? = null,
+        scanMode: AetherScanMode = AetherScanMode.BALANCED,
+        psiphon: Boolean = false,
+        country: String = "",
     ): ProfileItem {
-        require(gateway == GATEWAY || gateway == ALTERNATE_GATEWAY)
+        require(gateway in GATEWAYS)
+        require(country.isEmpty() || country in countries)
         require(endpoint == null || supports(family, endpoint))
         return ProfileItem.create(EConfigType.AETHER).apply {
             remarks = "Aether Lite"
             aetherProtocol = AetherProtocol.MASQUE.type
             aetherTransport = transport.type
             aetherIpVersion = family.type
-            aetherScanMode = AetherScanMode.VERIFIED.type
+            aetherScanMode = scanMode.type
+            aetherFingerprint = AetherFingerprint.CHROME.type
             aetherMasqueSni = gateway
-            aetherPsiphon = "off"
-            aetherTor = "off"
+            aetherPsiphon = if (psiphon) AetherPsiphon.CHAIN.type else AetherPsiphon.OFF.type
+            aetherPsiphonMode = AetherPsiphonMode.DIRECT.type
+            aetherPsiphonBundledList = true
+            aetherPsiphonRegion = country.takeIf { psiphon && it.isNotEmpty() }
+            // WARP country is a filter, not an instruction to Cloudflare to assign a country.
+            // A chained Psiphon country applies to the final exit, not the inner WARP tunnel.
+            aetherExitLoc = country.takeIf { !psiphon && it.isNotEmpty() }
+            aetherTor = AetherTor.OFF.type
             aetherEch = false
             aetherFragment = false
             aetherCommand = null

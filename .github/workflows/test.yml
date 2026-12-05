@@ -81,14 +81,16 @@ jobs:
         run: |
           bash compile-hevtun.sh
           bash compile-aether.sh
+          bash compile-psiphon.sh
           mkdir -p V2rayNG/app/libs
-          for directory in libs libs-aether; do
+          for directory in libs libs-aether libs-psiphon; do
             cp -r "$directory/." V2rayNG/app/libs/
           done
+          bash fetch-psiphon-servers.sh
 
       - name: Build review APK
         working-directory: V2rayNG
-        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.1-lite-review --stacktrace
+        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.2-lite-review --stacktrace
 
       - name: Verify artifact completeness and record provenance
         run: |
@@ -98,7 +100,7 @@ jobs:
           test "${#apks[@]}" -eq 1
           cp "${apks[0]}" review-output/
           apk="review-output/$(basename "${apks[0]}")"
-          for lib in libgojni.so libaether.so libhev-socks5-tunnel.so libhevsockstun.so; do
+          for lib in libgojni.so libaether.so libpsiphon-tunnel-core.so libhev-socks5-tunnel.so libhevsockstun.so; do
             unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$lib"
           done
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" > review-output/apk-badging.txt

@@ -21,6 +21,31 @@ class AetherLiteProfileTest {
         assertNull(profile.aetherCommand)
     }
 
+    @Test fun defaultMatchesDeviceSelection() {
+        val p = AetherLiteProfile.build()
+        assertEquals("h2", p.aetherTransport)
+        assertEquals("both", p.aetherIpVersion)
+        assertEquals("cloudflareaccess.com", p.aetherMasqueSni)
+        assertEquals("balanced", p.aetherScanMode)
+        assertEquals("chrome", p.aetherFingerprint)
+        assertEquals("off", p.aetherPsiphon)
+    }
+
+    @Test fun countryAppliesToCorrectHop() {
+        val warp = AetherLiteProfile.build(country = "DE")
+        assertEquals("DE", warp.aetherExitLoc)
+        assertNull(warp.aetherPsiphonRegion)
+        val chain = AetherLiteProfile.build(psiphon = true, country = "US")
+        assertEquals("chain", chain.aetherPsiphon)
+        assertEquals("direct", chain.aetherPsiphonMode)
+        assertEquals("US", chain.aetherPsiphonRegion)
+        assertEquals(true, chain.aetherPsiphonBundledList)
+        assertNull(chain.aetherExitLoc)
+        assertThrows(IllegalArgumentException::class.java) {
+            AetherLiteProfile.build(country = "invalid")
+        }
+    }
+
     @Test fun endpointMustMatchSelectedAddressFamily() {
         val ipv4 = AetherEndpoint.of("192.0.2.1", "443")!!
         val ipv6 = AetherEndpoint.of("2001:db8::1", "443")!!

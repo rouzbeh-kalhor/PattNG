@@ -141,6 +141,11 @@ class NetworkMonitor(
         }
     }
 
+    /** Shares the handover claim gate, so a watchdog and a network change cannot both reload. */
+    internal fun claimHealthReload(): Boolean = synchronized(lock) {
+        registered && gate.whileOpen { claimHandover(this) } == true
+    }
+
     private fun scheduleHandover(network: Network) {
         LogUtil.i(AppConfig.TAG, "NetworkMonitor: Upstream is now $network")
         synchronized(lock) {

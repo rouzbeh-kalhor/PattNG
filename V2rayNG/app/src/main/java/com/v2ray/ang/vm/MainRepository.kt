@@ -57,6 +57,7 @@ class MainRepository(
                     safeIntent.getStringExtra("content")
                 )
                 AppConfig.MSG_STATE_CONNECTING -> MainServiceEvent.StateConnecting(safeIntent.getStringExtra("content").orEmpty())
+                AppConfig.MSG_LITE_HEALTH -> MainServiceEvent.LiteHealth(safeIntent.getStringExtra("content").orEmpty())
 
                 AppConfig.MSG_STATE_STOP_SUCCESS -> MainServiceEvent.StateStopSuccess
                 AppConfig.MSG_MEASURE_DELAY_RESULT -> safeIntent

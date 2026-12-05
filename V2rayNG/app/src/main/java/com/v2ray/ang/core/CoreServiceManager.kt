@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
@@ -49,6 +50,9 @@ import libv2ray.CoreController
 import libv2ray.ProcessFinder
 import java.lang.ref.SoftReference
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 object CoreServiceManager {
 
@@ -71,6 +75,15 @@ object CoreServiceManager {
     /** Owns the Aether warm-up wait; cancelled on every start and stop so a stale wait cannot report. */
     private val aetherScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var aetherWarmUpJob: Job? = null
+    @Volatile private var liteHealthJob: Job? = null
+    @Volatile private var liteHealthReport = ""
+    @Volatile private var liteWarmUpStarted = 0L
+
+    private fun isLite(service: Service): Boolean =
+        service.packageName == "com.rouzka.aetherlite.review"
+
+    private fun autoReconnect(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_LITE_AUTO_RECONNECT, true)
 
     /** Set once an Aether exit has stopped the service, so a second report of the same exit is a no-op. */
     @Volatile
@@ -165,6 +178,7 @@ object CoreServiceManager {
         currentVpnInterface = vpnInterface
         launchCore(service, vpnInterface)
         startNetworkMonitor(service)
+        startLiteHealthMonitor(service)
     }
 
     /**
@@ -381,6 +395,8 @@ object CoreServiceManager {
      * start-success signal follows once the Aether SOCKS listener accepts connections.
      */
     private fun announceAetherWarmUp(service: Service, guid: String, isReload: Boolean) {
+        liteWarmUpStarted = SystemClock.elapsedRealtime()
+        if (isLite(service)) publishLiteHealth(service, "Checking tunnel readiness")
         val connecting = service.getString(R.string.aether_core_connecting)
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, "")
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_CONNECTING, connecting)
@@ -421,6 +437,13 @@ object CoreServiceManager {
         ContextCompat.getMainExecutor(service).execute {
             if (aetherExitHandled || AetherCoreManager.isRunning || !isRunning() || serviceControl?.get() !== control) return@execute
             aetherExitHandled = true
+            // A Lite session keeps its TUN during a native-child outage. A single service-owned
+            // watchdog reuses the handover reload path, never a competing UI restart.
+            if (isLite(service) && autoReconnect() && liteHealthJob?.isActive == true && networkMonitor != null) {
+                publishLiteHealth(service, "Tunnel stopped · recovery scheduled")
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_CONNECTING, "Recovering tunnel")
+                return@execute
+            }
             LogUtil.e(
                 AppConfig.TAG,
                 "StartCore-Manager: Aether core exited while running, stopping ${service.javaClass.simpleName}, guid=$guid"
@@ -436,6 +459,9 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        liteHealthJob?.cancel()
+        liteHealthJob = null
+        liteHealthReport = ""
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 
@@ -481,6 +507,77 @@ object CoreServiceManager {
      * All three services share this manager, so the tunnel recovers from a handover in proxy only
      * and root mode as well, not just behind the VPN interface.
      */
+    private fun publishLiteHealth(service: Service, message: String) {
+        liteHealthReport = message
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_LITE_HEALTH, message)
+    }
+
+    /**
+     * Explicit HTTPS CONNECT via this app's local mixed inbound; no direct-network fallback.
+     * Each endpoint has a small timeout and redirects are not accepted as health.
+     */
+    private fun liteProbe(): Long {
+        val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(AppConfig.LOOPBACK, SettingsManager.getHttpPort()))
+        for ((url, expected) in listOf(
+            AppConfig.DELAY_TEST_URL to 204,
+            "https://www.cloudflare.com/cdn-cgi/trace" to 200,
+        )) {
+            val start = SystemClock.elapsedRealtime()
+            var conn: HttpsURLConnection? = null
+            try {
+                conn = URL(url).openConnection(proxy) as HttpsURLConnection
+                conn.connectTimeout = 5_000
+                conn.readTimeout = 5_000
+                conn.instanceFollowRedirects = false
+                conn.useCaches = false
+                if (conn.responseCode == expected) return SystemClock.elapsedRealtime() - start
+            } catch (_: Exception) {
+                // A failed probe is counted, not a reason to bypass the tunnel.
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return -1
+    }
+
+    private fun startLiteHealthMonitor(service: Service) {
+        if (!isLite(service) || currentAether == null) return
+        val monitor = networkMonitor ?: return
+        liteHealthJob?.cancel()
+        val policy = LiteHealthPolicy()
+        liteHealthJob = aetherScope.launch {
+            kotlinx.coroutines.delay(10_000)
+            while (isActive && networkMonitor === monitor) {
+                if (isRunning() && !isReloading) {
+                    val dead = !AetherCoreManager.isRunning
+                    val warming = isAetherWarmingUp() &&
+                        SystemClock.elapsedRealtime() - liteWarmUpStarted < 90_000
+                    if (dead || !warming) {
+                        val latency = if (dead) -1L else liteProbe()
+                        ensureActive()
+                        if (networkMonitor === monitor && isRunning() && !isReloading) {
+                            if (latency >= 0 && AetherCoreManager.isRunning) {
+                                policy.healthy()
+                                publishLiteHealth(service, "Healthy · ${latency} ms")
+                            } else {
+                                val now = SystemClock.elapsedRealtime()
+                                val recover = policy.failed(now, dead)
+                                publishLiteHealth(service, "Health check failed · ${policy.failures}/3")
+                                if (recover && autoReconnect() && monitor.claimHealthReload()) {
+                                    policy.claimed(now)
+                                    publishLiteHealth(service, "Recovering tunnel")
+                                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_CONNECTING, "Recovering tunnel")
+                                    reloadCore(monitor)
+                                }
+                            }
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+
     private fun startNetworkMonitor(service: Service) {
         if (networkMonitor != null) return
 
@@ -834,6 +931,9 @@ object CoreServiceManager {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     if (isServiceRunning()) {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
+                        if (isLite(serviceControl.getService()) && liteHealthReport.isNotBlank()) {
+                            MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_LITE_HEALTH, liteHealthReport)
+                        }
                         if (isAetherWarmingUp()) {
                             val service = serviceControl.getService()
                             MessageHelper.sendMsg2UI(
