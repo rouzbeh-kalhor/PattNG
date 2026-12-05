@@ -14,4 +14,7 @@
     <string name="pattng_security_config_refused">اتصال رد شد: کانفیگ نامعتبر یا ناامن است.</string>
     <string name="pattng_strict_config_unsupported">در حالت سخت‌گیرانه فقط پروفایل‌های تولیدشده پشتیبانی‌شده با IP عددی مجازند. Aether و کانفیگ دستی پشتیبانی نمی‌شوند.</string>
     <string name="pattng_strict_requires_lockdown">حالت سخت‌گیرانه نیازمند Xray TUN، Always-on VPN و مسدودسازی اتصال بدون VPN است.</string>
+    <string name="pattng_smart_title">تغییر مسیر هوشمند (آزمایشی)</string>
+    <string name="pattng_smart_summary">برای یک گروه شامل ۲ تا ۸ پروفایل رمزنگاری‌شده پشتیبانی‌شده با IP عددی. تأخیر، نوسان و خطاهای اتصال بررسی می‌شوند. اگر مسیر مناسب وجود نداشته باشد، ترافیک گروه مسدود می‌شود. اتصال مجدد لازم است.</string>
+    <string name="pattng_smart_unsupported">تغییر مسیر هوشمند نیازمند یک گروه شامل ۲ تا ۸ پروفایل WireGuard یا TLS/REALITY پشتیبانی‌شده با IP عددی است.</string>
 </resources>

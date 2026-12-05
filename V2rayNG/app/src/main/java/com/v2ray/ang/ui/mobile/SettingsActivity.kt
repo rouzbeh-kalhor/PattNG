@@ -38,6 +38,7 @@ import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.security.ConnectionSecurity
+import com.v2ray.ang.security.SmartFailoverPolicy
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.CollapsiblePreferenceGroupHeader
@@ -95,6 +96,7 @@ fun SettingsScreen(
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
 
+    var smartFailover by remember { mutableStateOf(MmkvManager.decodeSettingsBool(SmartFailoverPolicy.PREF_ENABLED, false)) }
     var strictSecurity by remember { mutableStateOf(MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false)) }
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, true)
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, true)
@@ -223,6 +225,17 @@ fun SettingsScreen(
                     if (MmkvManager.encodeSettings(ConnectionSecurity.PREF_STRICT, value)) {
                         strictSecurity = value
                         SettingsChangeManager.notifySettingChanged(ConnectionSecurity.PREF_STRICT)
+                    }
+                }
+            )
+            SettingsSwitchItem(
+                title = stringResource(R.string.pattng_smart_title),
+                summary = stringResource(R.string.pattng_smart_summary),
+                checked = smartFailover,
+                onCheckedChange = { value ->
+                    if (MmkvManager.encodeSettings(SmartFailoverPolicy.PREF_ENABLED, value)) {
+                        smartFailover = value
+                        SettingsChangeManager.notifySettingChanged(SmartFailoverPolicy.PREF_ENABLED)
                     }
                 }
             )

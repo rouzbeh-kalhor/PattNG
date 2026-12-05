@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import android.content.Context
 import android.net.InetAddresses
+import com.v2ray.ang.security.SmartFailoverPolicy
 import android.text.TextUtils
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -57,7 +58,17 @@ object CoreConfigManager {
             val dependency = AetherDependency.of(configContext.resolvedOutbounds)
             aetherFailure(context, guid, dependency)?.let { return it }
             if (takesExitNodeName(dependency, configContext.resolvedOutbounds)) return exitNodeNameFailure(context, guid)
+            val primary = configContext.resolvedOutbounds.firstOrNull()
+            val smart = MmkvManager.decodeSettingsBool(SmartFailoverPolicy.PREF_ENABLED, false) &&
+                primary?.resolvedType == CoreResolvedType.POLICYGROUP
+            if (smart && (primary == null || !SmartFailoverPolicy.acceptsCount(primary.resolvedEntries.size) ||
+                    primary.resolvedEntries.any { !strictEligible(it.profile) } ||
+                    configContext.resolvedOutbounds.count { it.resolvedType == CoreResolvedType.POLICYGROUP } != 1)) {
+                return ConfigResult(status = false, guid = guid,
+                    errorMessage = context.getString(R.string.pattng_smart_unsupported), localizedError = true)
+            }
             val v2rayConfig = buildUnifiedConfig(configContext, strict)
+            if (smart) SmartFailoverPolicy.apply(v2rayConfig, requireNotNull(primary).resolvedEntries.size)
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             unbuiltRoutingTarget(v2rayConfig)?.let { return routingTargetFailure(context, guid, it) }
             unbuiltGroupFallback(v2rayConfig)?.let { return groupFallbackFailure(context, guid, it) }

@@ -14,4 +14,7 @@
     <string name="pattng_service_stopped">Service reports stopped</string>
     <string name="pattng_security_unverified">Lockdown and leak protection have not been independently measured.</string>
     <string name="pattng_security_settings">Security settings</string>
+    <string name="pattng_smart_title">Smart failover (experimental)</string>
+    <string name="pattng_smart_summary">For one generated policy group with 2–8 supported numeric-IP encrypted profiles. Checks latency, variation and failed probes; blocks group traffic if none qualify. Does not migrate existing flows or change explicit Direct rules. Restart required.</string>
+    <string name="pattng_smart_unsupported">Smart failover requires exactly one generated policy group with 2–8 supported WireGuard or TLS/REALITY profiles and numeric endpoints.</string>
 </resources>
