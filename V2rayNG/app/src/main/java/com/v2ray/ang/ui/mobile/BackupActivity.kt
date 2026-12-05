@@ -22,7 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -107,7 +107,7 @@ class BackupActivity : HelperBaseComponentActivity() {
     private fun handleShareFile(filePath: String) {
         startActivity(
             Intent.createChooser(
-                Intent(Intent.ACTION_SEND).setType("application/zip")
+                Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                     .setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     .putExtra(
                         Intent.EXTRA_STREAM,
@@ -181,6 +181,7 @@ fun BackupScreen(
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_backup_24dp),
                 title = stringResource(R.string.title_configuration_backup),
+                subtitle = stringResource(R.string.pattng_backup_device_bound),
                 onClick = { showBackupDialog = true }
             )
             SettingsMenuItem(
@@ -276,7 +277,7 @@ private fun WebDavInputDialog(
         InputField(
             label = stringResource(R.string.title_webdav_pass),
             value = password,
-            visualTransformation = VisualTransformation.None
+            visualTransformation = PasswordVisualTransformation()
         ),
         InputField(
             label = stringResource(R.string.title_webdav_remote_path),
@@ -310,3 +311,4 @@ private fun WebDavInputDialog(
         onDismiss = onDismiss
     )
 }
+

@@ -11,7 +11,7 @@ object AppConfig {
     const val DIR_ASSETS = "assets"
 
     const val WEBDAV_BACKUP_DIR = "backups"
-    const val WEBDAV_BACKUP_FILE_NAME = "backup_ng.zip"
+    const val WEBDAV_BACKUP_FILE_NAME = "pattng-device-v1.pattbak"
 
     /** Legacy configuration keys. */
     const val ANG_CONFIG = "ang_config"
@@ -453,3 +453,4 @@ object AppConfig {
 
     val OBSERVATORY_DURATION_PATTERN = Regex("""[1-9]\d*(ms|s|m|h)""")
 }
+

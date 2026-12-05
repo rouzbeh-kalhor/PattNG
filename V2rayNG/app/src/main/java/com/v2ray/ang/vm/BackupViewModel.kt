@@ -11,6 +11,7 @@ import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.WebDavManager
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.ZipUtil
+import com.v2ray.ang.security.SecureBackup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,12 +61,12 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
             "yyyy-MM-dd-HH-mm-ss",
             Locale.getDefault()
         ).format(System.currentTimeMillis())
-        return "${appName}_${dateFormatted}.zip"
+        return "${appName}_${dateFormatted}${SecureBackup.EXTENSION}"
     }
 
     fun shareBackup(cacheDir: File, appName: String) {
         launchLoading {
-            val ret = backupConfigurationToCache(cacheDir, appName)
+            val ret = withContext(Dispatchers.IO) { backupConfigurationToCache(cacheDir, appName) }
             if (ret.first) {
                 _viewModelEvent.send(BackupViewModelEvent.ShareFile(ret.second))
             } else {
@@ -89,7 +90,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                         cacheFile.inputStream().use { input ->
                             input.copyTo(output)
                         }
-                    } ?: throw IOException("Unable to open output stream for targetUri: $targetUri")
+                    } ?: throw IOException("Unable to open backup output stream")
 
                     toastSuccess(R.string.toast_success)
                 } catch (e: Exception) {
@@ -107,12 +108,12 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
             withContext(Dispatchers.IO) {
                 var tempFile: File? = null
                 try {
-                    tempFile = File(cacheDir.absolutePath, "${System.currentTimeMillis()}.zip")
+                    tempFile = File.createTempFile("pattng-restore-", SecureBackup.EXTENSION, cacheDir)
                     app.contentResolver.openInputStream(uri)?.use { input ->
                         tempFile.outputStream().use { fileOut ->
-                            input.copyTo(fileOut)
+                            SecureBackup.copyBounded(input, fileOut)
                         }
-                    } ?: throw IOException("Unable to open input stream for Uri: $uri")
+                    } ?: throw IOException("Unable to open backup input stream")
 
                     val success = performRestore(cacheDir, tempFile)
                     if (success) {
@@ -141,7 +142,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         launchLoading {
             var tempFile: File? = null
             try {
-                val ret = backupConfigurationToCache(cacheDir, appName)
+                val ret = withContext(Dispatchers.IO) { backupConfigurationToCache(cacheDir, appName) }
                 if (!ret.first) {
                     toastError(R.string.toast_failure)
                     return@launchLoading
@@ -181,7 +182,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         launchLoading {
             var target: File? = null
             try {
-                target = File(cacheDir, "download_${System.currentTimeMillis()}.zip")
+                target = File.createTempFile("pattng-download-", SecureBackup.EXTENSION, cacheDir)
                 WebDavManager.init(config)
                 val ok = WebDavManager.downloadFile(AppConfig.WEBDAV_BACKUP_FILE_NAME, target)
                 if (!ok) {
@@ -204,41 +205,52 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun backupConfigurationToCache(cacheDir: File, appName: String): Pair<Boolean, String> {
-        val dateFormatted = SimpleDateFormat(
-            "yyyy-MM-dd-HH-mm-ss",
-            Locale.getDefault()
-        ).format(System.currentTimeMillis())
-        val folderName = "${appName}_$dateFormatted"
-        val backupDir = cacheDir.absolutePath + "/$folderName"
-        val outputZipFilePath = "${cacheDir.absolutePath}/$folderName.zip"
-
-        val count = MMKV.backupAllToDirectory(backupDir)
-        if (count <= 0) {
-            return Pair(false, "")
-        }
-
-        return if (ZipUtil.zipFromFolder(backupDir, outputZipFilePath)) {
-            Pair(true, outputZipFilePath)
-        } else {
-            Pair(false, "")
+        val workDir = java.nio.file.Files.createTempDirectory(cacheDir.toPath(), "pattng-backup-").toFile()
+        val snapshot = File(workDir, "snapshot")
+        val zip = File(workDir, "snapshot.zip")
+        var output: File? = null
+        var success = false
+        try {
+            val count = MMKV.backupAllToDirectory(snapshot.absolutePath)
+            if (count <= 0 || !ZipUtil.zipFromFolder(snapshot.absolutePath, zip.absolutePath)) return false to ""
+            output = File.createTempFile("pattng-", SecureBackup.EXTENSION, cacheDir)
+            SecureBackup.encryptZip(zip, output)
+            success = true
+            return true to output.absolutePath
+        } catch (_: Exception) {
+            LogUtil.e(AppConfig.TAG, "Encrypted backup failed")
+            return false to ""
+        } finally {
+            workDir.deleteRecursively()
+            if (!success) output?.delete()
         }
     }
 
     private suspend fun performRestore(cacheDir: File, zipFile: File): Boolean =
         withContext(Dispatchers.IO) {
-            val backupDir = File(cacheDir, "restore_${System.nanoTime()}")
+            val backupDir = java.nio.file.Files.createTempDirectory(cacheDir.toPath(), "pattng-restore-").toFile()
+            val plaintextZip = File(backupDir, "verified.zip")
+            val snapshotDir = File(backupDir, "snapshot")
             try {
-                if (!ZipUtil.unzipToFolder(zipFile, backupDir.absolutePath)) {
+                SecureBackup.decryptZip(zipFile, plaintextZip)
+                if (!ZipUtil.unzipToFolder(plaintextZip, snapshotDir.absolutePath)) {
                     return@withContext false
                 }
 
-                val count = MMKV.restoreAllFromDirectory(backupDir.absolutePath)
-                SettingsChangeManager.makeSetupGroupTab()
-                SettingsChangeManager.makeRestartService()
+                val count = MMKV.restoreAllFromDirectory(snapshotDir.absolutePath)
+                if (count > 0) {
+                    SettingsChangeManager.makeSetupGroupTab()
+                    SettingsChangeManager.makeRestartService()
+                }
                 count > 0
+            } catch (_: Exception) {
+                LogUtil.e(AppConfig.TAG, "Encrypted backup could not be authenticated or restored")
+                false
             } finally {
                 backupDir.deleteRecursively()
             }
         }
 }
+

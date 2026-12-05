@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pattng_backup_device_bound">Encrypted backup: restore only with this installation and its original Android Keystore keys. Not a portable backup.</string>
+</resources>
