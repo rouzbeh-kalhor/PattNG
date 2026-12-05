@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pattng_strict_title">حالت امنیت سخت‌گیرانه</string>
+    <string name="pattng_strict_summary">نیازمند Lockdown اندروید و TUN بومی Xray است. اشتراک شبکه محلی، مسیریابی تفکیکی و پراکسی محلی غیرفعال می‌شوند. فقط پروفایل‌های پشتیبانی‌شده با IP عددی مجازند. اتصال را مجدداً برقرار کنید.</string>
+    <string name="pattng_lockdown_title">محافظت VPN اندروید</string>
+    <string name="pattng_lockdown_summary">گزینه‌های Always-on VPN و Block connections without VPN را در تنظیمات اندروید فعال کنید.</string>
+    <string name="pattng_strict_requested">حالت انتخابی: سخت‌گیرانه</string>
+    <string name="pattng_standard_requested">حالت انتخابی: عادی</string>
+    <string name="pattng_service_running">سرویس در حال اجرا گزارش شده است</string>
+    <string name="pattng_service_stopped">سرویس متوقف گزارش شده است</string>
+    <string name="pattng_security_unverified">وضعیت Lockdown و جلوگیری از نشت ترافیک مستقلاً اندازه‌گیری نشده است.</string>
+    <string name="pattng_security_settings">تنظیمات امنیتی</string>
+    <string name="pattng_backup_device_bound">پشتیبان رمزنگاری‌شده فقط با کلیدهای همین نصب قابل بازیابی است.</string>
+    <string name="pattng_security_config_refused">اتصال رد شد: کانفیگ نامعتبر یا ناامن است.</string>
+    <string name="pattng_strict_config_unsupported">در حالت سخت‌گیرانه فقط پروفایل‌های تولیدشده پشتیبانی‌شده با IP عددی مجازند. Aether و کانفیگ دستی پشتیبانی نمی‌شوند.</string>
+    <string name="pattng_strict_requires_lockdown">حالت سخت‌گیرانه نیازمند Xray TUN، Always-on VPN و مسدودسازی اتصال بدون VPN است.</string>
+</resources>

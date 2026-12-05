@@ -4,4 +4,14 @@
     <string name="pattng_security_config_refused">Connection refused: invalid or insecure configuration.</string>
     <string name="pattng_strict_config_unsupported">Strict mode supports generated WireGuard or TLS/REALITY VMess, VLESS and Trojan profiles with numeric IP endpoints and no advanced custom transport options. Aether and custom configurations are not supported in this mode.</string>
     <string name="pattng_strict_requires_lockdown">Strict mode requires native Xray VPN, Android Always-on VPN and Block connections without VPN. Check settings and restart the VPN.</string>
+    <string name="pattng_strict_title">Strict Security Mode</string>
+    <string name="pattng_strict_summary">Requires Android lockdown and native Xray TUN. Disables LAN sharing, split tunneling and local proxy listeners. Only supported generated profiles with numeric endpoints can connect. Restart required.</string>
+    <string name="pattng_lockdown_title">Android VPN protection</string>
+    <string name="pattng_lockdown_summary">Enable Always-on VPN and Block connections without VPN in Android settings.</string>
+    <string name="pattng_strict_requested">Requested mode: Strict</string>
+    <string name="pattng_standard_requested">Requested mode: Standard</string>
+    <string name="pattng_service_running">Service reports running</string>
+    <string name="pattng_service_stopped">Service reports stopped</string>
+    <string name="pattng_security_unverified">Lockdown and leak protection have not been independently measured.</string>
+    <string name="pattng_security_settings">Security settings</string>
 </resources>

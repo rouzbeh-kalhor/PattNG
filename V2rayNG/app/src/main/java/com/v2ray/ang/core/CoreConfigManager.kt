@@ -338,7 +338,7 @@ object CoreConfigManager {
     /** Narrow, explicitly supported Strict profile set; numeric endpoints avoid DNS bootstrap. */
     private fun strictEligible(profile: ProfileItem): Boolean {
         val server = profile.server.orEmpty().removeSurrounding("[", "]")
-        if (!InetAddresses.isNumericAddress(server) || profile.serverPort?.toIntOrNull() !in 1..65535) return false
+        if (!InetAddresses.isNumericAddress(server) || (profile.serverPort?.toIntOrNull() ?: 0) !in 1..65535) return false
         if (!profile.aetherCommand.isNullOrBlank() || !profile.browserDialerMode.isNullOrBlank() ||
             !profile.echOutbound.isNullOrBlank() || !profile.echConfigList.isNullOrBlank() ||
             !profile.finalMask.isNullOrBlank() || !profile.xhttpExtra.isNullOrBlank() ||

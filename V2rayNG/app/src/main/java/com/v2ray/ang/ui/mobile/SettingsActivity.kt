@@ -37,6 +37,7 @@ import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.handler.MmkvManager.rememberMmkvString
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.root.RootManager
+import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.CollapsiblePreferenceGroupHeader
@@ -94,6 +95,7 @@ fun SettingsScreen(
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
 
+    var strictSecurity by remember { mutableStateOf(MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false)) }
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, true)
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, true)
     var appendHttpProxy by rememberMmkvBool(AppConfig.PREF_APPEND_HTTP_PROXY, false)
@@ -213,6 +215,24 @@ fun SettingsScreen(
                 .verticalScrollbar(scrollState)
                 .verticalScroll(scrollState)
         ) {
+            SettingsSwitchItem(
+                title = stringResource(R.string.pattng_strict_title),
+                summary = stringResource(R.string.pattng_strict_summary),
+                checked = strictSecurity,
+                onCheckedChange = { value ->
+                    if (MmkvManager.encodeSettings(ConnectionSecurity.PREF_STRICT, value)) {
+                        strictSecurity = value
+                        SettingsChangeManager.notifySettingChanged(ConnectionSecurity.PREF_STRICT)
+                    }
+                }
+            )
+            if (systemVpnSettingsAvailable) {
+                SettingsMenuItem(
+                    title = stringResource(R.string.pattng_lockdown_title),
+                    subtitle = stringResource(R.string.pattng_lockdown_summary),
+                    onClick = onSystemVpnSettingsClicked
+                )
+            }
             CollapsiblePreferenceGroupHeader(
                 title = stringResource(R.string.title_ui_settings),
                 expanded = uiSettingsExpanded,

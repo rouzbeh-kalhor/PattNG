@@ -6,12 +6,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -35,6 +40,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
@@ -184,6 +191,7 @@ fun MainScreen(
         Scaffold(
             contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
             topBar = {
+                Column {
                 MainTopBar(
                     isLoading = isLoading,
                     showSearch = showSearch,
@@ -213,6 +221,12 @@ fun MainScreen(
                         }
                     }
                 )
+                SecuritySummary(
+                    strictRequested = MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false),
+                    running = isRunning,
+                    onSettings = { onNavigate(MainDestination.Settings) },
+                )
+                }
             },
             floatingActionButton = {},
         ) { innerPadding ->
@@ -292,6 +306,29 @@ fun MainScreen(
                         .onSizeChanged { bottomBarHeightPx = it.height }
                 )
             }
+        }
+    }
+}
+
+/** A UI status summary, deliberately not a certificate, leak or lockdown test. */
+@Composable
+private fun SecuritySummary(strictRequested: Boolean, running: Boolean, onSettings: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                stringResource(if (strictRequested) R.string.pattng_strict_requested else R.string.pattng_standard_requested),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                stringResource(if (running) R.string.pattng_service_running else R.string.pattng_service_stopped),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(stringResource(R.string.pattng_security_unverified), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onSettings) { Text(stringResource(R.string.pattng_security_settings)) }
         }
     }
 }
