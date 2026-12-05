@@ -55,6 +55,9 @@ class AetherLiteProfileTest {
         assertThrows(IllegalArgumentException::class.java) {
             AetherLiteProfile.build(AetherTransport.HTTP2, AetherIpVersion.V4, AetherLiteProfile.GATEWAY, ipv6)
         }
+        val scanned = AetherLiteProfile.build(endpoint = ipv4)
+        assertNull(scanned.server)
+        assertNull(scanned.serverPort)
     }
 
     @Test fun arbitraryIdentityNotAccepted() {

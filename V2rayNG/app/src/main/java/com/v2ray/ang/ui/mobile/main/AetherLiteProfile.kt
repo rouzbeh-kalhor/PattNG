@@ -1,12 +1,13 @@
 package com.v2ray.ang.ui.mobile.main
 
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.AetherEndpoint
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.*
 import java.util.Locale
 
 internal object AetherLiteProfile {
-    const val GUID = "ae7e0000000000000000000000000001"
+    const val GUID = AppConfig.LITE_PROFILE_GUID
     const val GATEWAY = "consumer-masque.cloudflareclient.com"
     const val ALTERNATE_GATEWAY = "cloudflareaccess.com"
     const val WEB_GATEWAY = "www.cloudflare.com"
@@ -52,8 +53,10 @@ internal object AetherLiteProfile {
             aetherFragment = false
             aetherCommand = null
             insecure = false
-            server = endpoint?.host
-            serverPort = endpoint?.port?.toString()
+            // An auto-scanned candidate is not a user-pinned peer. Leaving these empty lets
+            // the native verified cache and gateway-strike/rescan logic actually run.
+            server = null
+            serverPort = null
         }
     }
 }

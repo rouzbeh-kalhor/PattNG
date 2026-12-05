@@ -259,6 +259,8 @@ object AppConfig {
     const val MSG_STATE_CONNECTING = 33
     const val MSG_LITE_HEALTH = 34
     const val PREF_LITE_AUTO_RECONNECT = "lite_auto_reconnect"
+    const val PREF_LITE_LAST_SCAN = "lite_last_scan_candidate"
+    const val LITE_PROFILE_GUID = "ae7e0000000000000000000000000001"
     const val MSG_STATE_STOP = 4
     const val MSG_STATE_STOP_SUCCESS = 41
     const val MSG_STATE_RESTART = 5

@@ -21,6 +21,7 @@ import com.v2ray.ang.dto.SubscriptionUpdateMessage
 import com.v2ray.ang.dto.TestServiceMessage
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.BrowserDialerMode
+import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.MmkvManager
@@ -236,7 +237,14 @@ object CoreServiceManager {
         // One core serves every Aether outbound of the configuration: the selected profile itself, a hop
         // of its chain, a routing target, a policy-group member, or the SOCKS outbounds of a custom
         // configuration that asks for it with aetherCommand. It listens on the port its arguments name.
-        val aether = result.aetherCore
+        // Also cover an existing v0.2 profile launched by Android Always-on VPN before
+        // the new UI has saved it. Only remove the old automatically chosen peer.
+        val aether = result.aetherCore?.let { core ->
+            if (isLite(service) && guid == AppConfig.LITE_PROFILE_GUID &&
+                config.configType == EConfigType.AETHER && config.aetherCommand.isNullOrBlank()) {
+                core.copy(arguments = LiteEndpointPolicy.automaticArguments(core.arguments))
+            } else core
+        }
         if (aether != null) {
             if (!AetherCoreManager.isSupported(service)) {
                 throw StartFailure(service.getString(R.string.aether_unsupported_abi))
@@ -509,6 +517,8 @@ object CoreServiceManager {
      */
     private fun publishLiteHealth(service: Service, message: String) {
         liteHealthReport = message
+        // Report bounded health-check events, without request URLs, destination IPs, or keys.
+        LogUtil.i(AppConfig.TAG, "LiteHealth: $message")
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_LITE_HEALTH, message)
     }
 

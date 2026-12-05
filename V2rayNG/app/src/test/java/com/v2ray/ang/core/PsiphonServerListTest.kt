@@ -109,6 +109,31 @@ class PsiphonServerListTest {
     }
 
     @Test
+    fun freshInstallCreatesTheMissingWorkDirectory() {
+        val assets = newFolder("fresh-assets")
+        File(assets, AppConfig.PSIPHON_SERVERS_DAT).writeBytes(pack())
+        val work = File(folder, "new-parent/aether")
+        assertFalse(work.exists())
+        val failures = mutableListOf<IOException>()
+        val result = PsiphonServerList.entriesFile(assets, work, keyText, failures::add)
+        assertEquals(entries, result!!.readText())
+        assertTrue(work.isDirectory)
+        assertTrue(failures.isEmpty())
+        assertFalse(work.listFiles()!!.any { it.name.endsWith(".new") })
+    }
+
+    @Test
+    fun invalidWorkDirectoryIsReportedWithoutReturningUnverifiedEntries() {
+        val assets = newFolder("blocked-assets")
+        File(assets, AppConfig.PSIPHON_SERVERS_DAT).writeBytes(pack())
+        val work = File(folder, "not-a-directory").apply { writeText("keep") }
+        val failures = mutableListOf<IOException>()
+        assertNull(PsiphonServerList.entriesFile(assets, work, keyText, failures::add))
+        assertEquals(1, failures.size)
+        assertEquals("keep", work.readText())
+    }
+
+    @Test
     fun theEntriesAreWrittenOncePerVersionOfTheListAndKeptWhenTheNextOneIsBroken() {
         val assets = newFolder("assets")
         val work = newFolder("work")

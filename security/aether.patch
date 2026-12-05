@@ -33,13 +33,22 @@ diff --git a/aether/src/tls.rs b/aether/src/tls.rs
 -        return Ok(());
 -    }
 +    // Do not allow an unverified gateway even when the caller provides no pins.
-@@ -1003,4 +985,1 @@
+@@ -992,2 +974,6 @@
+-            } else {
+-                Err(SslVerifyError::Invalid(
++            } else {
++                static PIN_MISMATCH_REPORTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
++                if PIN_MISMATCH_REPORTED.set(()).is_ok() {
++                    log::warn!("tls pin: peer public key does not match configured MASQUE pins");
++                }
++                Err(SslVerifyError::Invalid(
+@@ -1003,4 +989,1 @@
 -        builder.set_verify(SslVerifyMode::NONE);
 -        announce_once(
 -            "tls verification: none (--tls-verify set but no pins configured)".to_string(),
 -        );
 +        return Err(AetherError::Tls("MASQUE requires configured server certificate pins".into()));
-@@ -1451,27 +1430,7 @@
+@@ -1451,27 +1434,7 @@
 -    #[test]
 -    fn a_zero_trust_run_verifies_the_gateway_unless_told_otherwise() {
 -        static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -138,3 +147,15 @@ diff --git a/aether/src/cli.rs b/aether/src/cli.rs
 @@ -463,1 +463,1 @@
 -  AETHER_TLS_VERIFY                --tls-verify (on by default with --team)
 +  AETHER_TLS_VERIFY                legacy option; gateway verification is mandatory
+diff --git a/aether/src/lib.rs b/aether/src/lib.rs
+--- a/aether/src/lib.rs
++++ b/aether/src/lib.rs
+@@ -1547,1 +1547,7 @@
+-            let ring = lastconn::usable_peers(&cached, masque_carrier());
++            let mut ring = lastconn::usable_peers(&cached, masque_carrier());
++            if let Ok(value) = std::env::var("AETHER_IP") {
++                let family = prober::IpScan::parse(&value);
++                ring.retain(|peer| {
++                    (peer.is_ipv4() && family.want_v4()) || (peer.is_ipv6() && family.want_v6())
++                });
++            }

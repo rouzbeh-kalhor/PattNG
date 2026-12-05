@@ -65,6 +65,7 @@ private suspend fun storeLiteProfile(
     // and mandatory regardless of this preference.
     check(MmkvManager.encodeSettings(ConnectionSecurity.PREF_STRICT, false))
     check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_AUTO_RECONNECT, autoReconnect))
+    check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_LAST_SCAN, endpoint?.toString()))
     check(MmkvManager.encodeRoutingRulesets(mutableListOf(
         RulesetItem(id = "lite-global", remarks = "All traffic through MASQUE",
             port = "0-65535", outboundTag = AppConfig.TAG_PROXY),
@@ -123,7 +124,10 @@ internal fun AetherLiteScreen(
                 psiphon = AetherPsiphon.fromString(saved.aetherPsiphon) == AetherPsiphon.CHAIN
                 country = (if (psiphon) saved.aetherPsiphonRegion else saved.aetherExitLoc)
                     .orEmpty().takeIf { it in AetherLiteProfile.countries }.orEmpty()
-                endpoint = AetherEndpoint.of(saved.server, saved.serverPort)?.takeIf { AetherLiteProfile.supports(family, it) }
+                // The old v0.2 endpoint becomes a display-only scan candidate, never a forced peer.
+                endpoint = (AetherEndpoint.parse(MmkvManager.decodeSettingsString(AppConfig.PREF_LITE_LAST_SCAN))
+                    ?: AetherEndpoint.of(saved.server, saved.serverPort))
+                    ?.takeIf { AetherLiteProfile.supports(family, it) }
             }
             identityReady = AetherIdentityManager.status(ctx, AetherProtocol.MASQUE).primary != null
             autoReconnect = MmkvManager.decodeSettingsBool(AppConfig.PREF_LITE_AUTO_RECONNECT, true)
@@ -170,7 +174,9 @@ internal fun AetherLiteScreen(
                     identityReady = registered?.all { it.identity != null } == true && registered.isNotEmpty()
                     check(identityReady) { reason.get() ?: "WARP registration failed." }
                 }
-                if (scanOnly || endpoint == null) {
+                // Connect lets the service's single native session scan or verify its cache.
+                // Manual scan remains available without creating a second session on the same identity.
+                if (scanOnly) {
                     stage = "Scanning MASQUE gateways"
                     val found = AetherScanner.scan(ctx, AetherLiteProfile.build(transport, family, gateway, scanMode = scanMode, psiphon = psiphon, country = country), capture)
                     check(found != null) { reason.get() ?: "No validated gateway selected. Try another IP family or HTTP transport." }
@@ -180,7 +186,7 @@ internal fun AetherLiteScreen(
                 stage = "Saving profile"
                 val guid = storeLiteProfile(transport, family, gateway, endpoint, scanMode, psiphon, country, autoReconnect)
                 mainViewModel.updateSelectedGuid(guid)
-                if (scanOnly) notice = "Gateway selected. Tap Connect to verify the connection."
+                if (scanOnly) notice = "Scan candidate found. Connect will verify and select a live gateway automatically."
                 else {
                     starting = true
                     onAction(MainAction.ToggleService)
@@ -315,7 +321,8 @@ internal fun AetherLiteScreen(
                         }
                         HorizontalDivider(color = Color(0xFF284052))
                         Text("Endpoint", color = Muted, fontSize = 12.sp)
-                        Text(endpoint?.toString() ?: "Automatic · scan required", color = Pale, fontSize = 15.sp)
+                        Text("Automatic · native scan and recovery", color = Pale, fontSize = 15.sp)
+                        endpoint?.let { Text("Last manual scan candidate: " + it.toString(), color = Muted, fontSize = 12.sp) }
                         OutlinedButton(onClick = { begin(true) }, enabled = editable,
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Text("Scan endpoints")

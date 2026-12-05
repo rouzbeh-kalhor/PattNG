@@ -58,12 +58,18 @@ object PsiphonServerList {
         if (entries.isFile && mark.isFile && runCatching { mark.readText() }.getOrNull() == stamp) return entries
         return try {
             val text = unpack(source.readBytes(), signingKey)
-            // The daemon and the editor may both unpack a new list; each writes under a name of its own.
-            val fresh = File(workDir, "$ENTRIES_FILE.${System.nanoTime()}.new")
-            fresh.writeText(text)
-            if (!fresh.renameTo(entries)) {
-                entries.delete()
+            // The editor can request regions on a fresh install, before any core creates this folder.
+            if (!workDir.isDirectory && !workDir.mkdirs() && !workDir.isDirectory) {
+                throw IOException("could not create Psiphon work directory")
+            }
+            // Unique temporary file, also across the editor and daemon processes.
+            // Never delete the previous verified list to make a failed replacement succeed.
+            val fresh = File.createTempFile("psiphon-servers-", ".new", workDir)
+            try {
+                fresh.writeText(text)
                 if (!fresh.renameTo(entries)) throw IOException("could not put ${entries.name} in place")
+            } finally {
+                fresh.delete()
             }
             mark.writeText(stamp)
             entries
