@@ -12,6 +12,8 @@ import com.tencent.mmkv.MMKV
 import com.tencent.mmkv.MMKVHandler
 import com.tencent.mmkv.MMKVLogLevel
 import com.tencent.mmkv.MMKVRecoverStrategic
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.security.DeviceSecrets
 import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
 import com.v2ray.ang.AppConfig.PREF_IS_BOOTED
 import com.v2ray.ang.AppConfig.PREF_ROUTING_RULESET
@@ -79,6 +81,28 @@ object MmkvManager {
     private val subStorage by lazy { MMKV.mmkvWithID(ID_SUB, MMKV.MULTI_PROCESS_MODE) }
     private val assetStorage by lazy { MMKV.mmkvWithID(ID_ASSET, MMKV.MULTI_PROCESS_MODE) }
     private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
+
+    private val secretSettings = setOf(
+        AppConfig.PREF_SOCKS_USERNAME, AppConfig.PREF_SOCKS_PASSWORD, AppConfig.PREF_AETHER_KEYS_COMMAND,
+    )
+
+    private fun writeProtected(store: MMKV, scope: String, id: String, value: String): Boolean =
+        store.encode(id, DeviceSecrets.protect(scope, id, value))
+
+    // Fail on authentication errors instead of treating protected records as missing.
+    // Legacy values are migrated on read under the existing store lock.
+    private fun readProtected(store: MMKV, scope: String, id: String): String? =
+        synchronized(store) {
+            store.lock()
+            try {
+                val raw = store.decodeString(id) ?: return@synchronized null
+                if (DeviceSecrets.isProtected(raw)) return@synchronized DeviceSecrets.reveal(scope, id, raw)
+                requireStorageWrite(writeProtected(store, scope, id, raw), "Failed to migrate protected record")
+                raw
+            } finally {
+                store.unlock()
+            }
+        }
 
     private inline fun <T> withProfileIndexLock(block: () -> T): T {
         return synchronized(mainStorage) {
@@ -155,6 +179,7 @@ object MmkvManager {
      * Initializes MMKV with best-effort recovery so a damaged store is not silently discarded.
      */
     fun initialize(context: Context) {
+        DeviceSecrets.initialize(context)
         val logLevel = if (BuildConfig.DEBUG) {
             MMKVLogLevel.LevelDebug
         } else {
@@ -281,7 +306,7 @@ object MmkvManager {
         if (guid.isBlank()) {
             return null
         }
-        val json = profileFullStorage.decodeString(guid)
+        val json = readProtected(profileFullStorage, ID_PROFILE_FULL_CONFIG, guid)
         if (json.isNullOrBlank()) {
             return null
         }
@@ -302,7 +327,7 @@ object MmkvManager {
             // PattNG: the payload as it was, put back when a write after it is refused.
             val previousPayload = profileFullStorage.decodeString(key)
             requireStorageWrite(
-                profileFullStorage.encode(key, JsonUtil.toJson(config)),
+                writeProtected(profileFullStorage, ID_PROFILE_FULL_CONFIG, key, JsonUtil.toJson(config)),
                 "Failed to save profile payload",
             )
 
@@ -382,12 +407,12 @@ object MmkvManager {
 
             profiles.forEach { (guid, profile) ->
                 requireStorageWrite(
-                    profileFullStorage.encode(guid, JsonUtil.toJson(profile)),
+                    writeProtected(profileFullStorage, ID_PROFILE_FULL_CONFIG, guid, JsonUtil.toJson(profile)),
                     "Failed to save profile payload",
                 )
                 rawConfigs[guid]?.let { raw ->
                     requireStorageWrite(
-                        serverRawStorage.encode(guid, raw),
+                        writeProtected(serverRawStorage, ID_SERVER_RAW, guid, raw),
                         "Failed to save raw profile payload",
                     )
                 }
@@ -655,7 +680,7 @@ object MmkvManager {
      * @param config The raw server configuration.
      */
     fun encodeServerRaw(guid: String, config: String) {
-        serverRawStorage.encode(guid, config)
+        requireStorageWrite(writeProtected(serverRawStorage, ID_SERVER_RAW, guid, config), "Failed to store protected raw config")
     }
 
     /**
@@ -670,7 +695,7 @@ object MmkvManager {
         val key = guid.ifBlank { Utils.getUuid() }
         return withProfileIndexLock {
             val previous = serverRawStorage.decodeString(key)
-            requireStorageWrite(serverRawStorage.encode(key, raw), "Failed to save raw profile payload")
+            requireStorageWrite(writeProtected(serverRawStorage, ID_SERVER_RAW, key, raw), "Failed to save raw profile payload")
             try {
                 encodeServerConfig(key, config)
             } catch (e: ProfileStorageException) {
@@ -687,7 +712,7 @@ object MmkvManager {
      * @return The raw server configuration.
      */
     fun decodeServerRaw(guid: String): String? {
-        return serverRawStorage.decodeString(guid)
+        return readProtected(serverRawStorage, ID_SERVER_RAW, guid)
     }
 
     /**
@@ -779,7 +804,7 @@ object MmkvManager {
 
         val subscriptions = mutableListOf<SubscriptionCache>()
         decodeSubsList().forEach { key ->
-            val json = subStorage.decodeString(key)
+            val json = readProtected(subStorage, ID_SUB, key)
             if (!json.isNullOrBlank()) {
                 val item = JsonUtil.fromJsonSafe(json, SubscriptionItem::class.java) ?: SubscriptionItem()
                 subscriptions.add(SubscriptionCache(key, item))
@@ -800,7 +825,7 @@ object MmkvManager {
         val key = guid.ifBlank { Utils.getUuid() }
         return withProfileIndexLock {
             val previous = subStorage.decodeString(key)
-            if (!subStorage.encode(key, JsonUtil.toJson(subItem))) {
+            if (!writeProtected(subStorage, ID_SUB, key, JsonUtil.toJson(subItem))) {
                 LogUtil.e(TAG, "MmkvManager: the storage refused subscription $key")
                 return@withProfileIndexLock null
             }
@@ -865,12 +890,12 @@ object MmkvManager {
         newIfUnreadable: Boolean,
         change: (SubscriptionItem) -> Boolean,
     ): Boolean? {
-        val json = subStorage.decodeString(subId)
+        val json = readProtected(subStorage, ID_SUB, subId)
         if (json.isNullOrBlank()) return null
         val item = JsonUtil.fromJsonSafe(json, SubscriptionItem::class.java)
             ?: if (newIfUnreadable) SubscriptionItem() else return true
         if (!change(item)) return true
-        if (!subStorage.encode(subId, JsonUtil.toJson(item))) {
+        if (!writeProtected(subStorage, ID_SUB, subId, JsonUtil.toJson(item))) {
             LogUtil.e(TAG, "MmkvManager: the storage refused subscription $subId $what")
             return false
         }
@@ -953,7 +978,7 @@ object MmkvManager {
      * @return The subscription item.
      */
     fun decodeSubscription(subscriptionId: String): SubscriptionItem? {
-        val json = subStorage.decodeString(subscriptionId) ?: return null
+        val json = readProtected(subStorage, ID_SUB, subscriptionId) ?: return null
         return JsonUtil.fromJsonSafe(json, SubscriptionItem::class.java)
     }
 
@@ -1070,9 +1095,9 @@ object MmkvManager {
      * @param value The settings value.
      * @return Whether the encoding was successful.
      */
-    fun encodeSettings(key: String, value: String?): Boolean {
-        return settingsStorage.encode(key, value)
-    }
+    fun encodeSettings(key: String, value: String?): Boolean =
+        if (key in secretSettings && value != null) writeProtected(settingsStorage, ID_SETTING, key, value)
+        else settingsStorage.encode(key, value)
 
     /**
      * Encodes the settings.
@@ -1135,9 +1160,9 @@ object MmkvManager {
      * @param key The settings key.
      * @return The settings value.
      */
-    fun decodeSettingsString(key: String): String? {
-        return settingsStorage.decodeString(key)
-    }
+    fun decodeSettingsString(key: String): String? =
+        if (key in secretSettings) readProtected(settingsStorage, ID_SETTING, key)
+        else settingsStorage.decodeString(key)
 
     /**
      * Decodes the settings string.
@@ -1146,9 +1171,9 @@ object MmkvManager {
      * @param defaultValue The default value.
      * @return The settings value.
      */
-    fun decodeSettingsString(key: String, defaultValue: String?): String? {
-        return settingsStorage.decodeString(key, defaultValue)
-    }
+    fun decodeSettingsString(key: String, defaultValue: String?): String? =
+        if (key in secretSettings) decodeSettingsString(key) ?: defaultValue
+        else settingsStorage.decodeString(key, defaultValue)
 
     /**
      * Decodes the settings integer.
@@ -1241,14 +1266,14 @@ object MmkvManager {
      * Encodes the WebDAV config as JSON into storage.
      */
     fun encodeWebDavConfig(config: WebDavConfig): Boolean {
-        return mainStorage.encode(KEY_WEBDAV_CONFIG, JsonUtil.toJson(config))
+        return writeProtected(mainStorage, ID_MAIN, KEY_WEBDAV_CONFIG, JsonUtil.toJson(config))
     }
 
     /**
      * Decodes the WebDAV config from storage.
      */
     fun decodeWebDavConfig(): WebDavConfig? {
-        val json = mainStorage.decodeString(KEY_WEBDAV_CONFIG) ?: return null
+        val json = readProtected(mainStorage, ID_MAIN, KEY_WEBDAV_CONFIG) ?: return null
         return JsonUtil.fromJsonSafe(json, WebDavConfig::class.java)
     }
 
@@ -1306,3 +1331,4 @@ object MmkvManager {
 
     //endregion
 }
+
