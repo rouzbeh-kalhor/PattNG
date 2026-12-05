@@ -1,6 +1,18 @@
 package com.v2ray.ang.handler
 
 import android.util.Log
+import android.content.Context
+import com.v2ray.ang.security.AeadEnvelope
+import com.v2ray.ang.security.DeviceSecrets
+import java.io.File
+import java.security.KeyStore
+import java.security.GeneralSecurityException
+import javax.crypto.spec.SecretKeySpec
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import org.mockito.MockedStatic
 import com.tencent.mmkv.MMKV
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
@@ -55,8 +67,45 @@ class SubscriptionIndexTest {
     /** The key of each write of the main storage, in order, with whether the profile index lock was held for it. */
     private val mainWrites = mutableListOf<Pair<String, Boolean>>()
 
+    // JVM tests use real AES-GCM with a test-only key. Mock only the Android
+    // KeyStore boundary; production DeviceSecrets and record binding still run.
+    @TempDir
+    lateinit var keyDirectory: File
+    private val recordKey = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+    private var keyStoreMock: MockedStatic<KeyStore>? = null
+
+    private fun protectedJson(scope: String, id: String, json: String): String =
+        AeadEnvelope.sealText(recordKey, json, "record:$scope\u0000$id")
+
+    private fun protectedSubscription(id: String, item: SubscriptionItem): String =
+        protectedJson("SUB", id, JsonUtil.toJson(item))
+
+    private fun storeSubscription(id: String, item: SubscriptionItem) {
+        subValues[id] = protectedSubscription(id, item)
+    }
+
+    private fun storedSubscription(id: String): SubscriptionItem? =
+        JsonUtil.fromJson(
+            AeadEnvelope.openText(recordKey, subValues.getValue(id), "record:SUB\u0000$id"),
+            SubscriptionItem::class.java,
+        )
+
+    @AfterEach
+    fun closeKeyStoreMock() {
+        keyStoreMock?.close()
+        keyStoreMock = null
+    }
+
     @BeforeEach
     fun prepareStorage() {
+        val context = Mockito.mock(Context::class.java)
+        whenever(context.noBackupFilesDir).thenReturn(keyDirectory)
+        DeviceSecrets.initialize(context)
+        val store = Mockito.mock(KeyStore::class.java)
+        whenever(store.getKey("pattng.records.aesgcm.v1", null)).thenReturn(recordKey)
+        keyStoreMock = mockStatic(KeyStore::class.java).also {
+            it.`when`<KeyStore> { KeyStore.getInstance("AndroidKeyStore") }.thenReturn(store)
+        }
         for ((storage, values, refused) in listOf(Triple(main, mainValues, refusedMainKeys), Triple(subs, subValues, refusedSubKeys))) {
             reset(storage)
             whenever(storage.decodeString(any())).thenAnswer { values[it.getArgument<String>(0)] }
@@ -92,6 +141,10 @@ class SubscriptionIndexTest {
             true
         }
         whenever(profiles.decodeString(any())).thenAnswer { profileValues[it.getArgument<String>(0)] }
+        whenever(profiles.encode(any<String>(), any<String>())).thenAnswer {
+            profileValues[it.getArgument<String>(0)] = it.getArgument(1)
+            true
+        }
         doAnswer {
             payloadRemovalsUnderResultLock += Thread.holdsLock(affiliations)
             null
@@ -99,11 +152,47 @@ class SubscriptionIndexTest {
     }
 
     private fun stored(guid: String, subscriptionId: String) {
-        profileValues[guid] = JsonUtil.toJson(ProfileItem.create(EConfigType.VLESS).apply { this.subscriptionId = subscriptionId })
+        profileValues[guid] = protectedJson("PROFILE_FULL_CONFIG", guid,
+            JsonUtil.toJson(ProfileItem.create(EConfigType.VLESS).apply { this.subscriptionId = subscriptionId }))
     }
 
     private fun tested(guid: String, delayMillis: Long) {
         affiliationValues[guid] = JsonUtil.toJson(ServerAffiliationInfo(testDelayMillis = delayMillis))
+    }
+
+    @Test
+    fun legacySubscriptionMigratesToAuthenticatedCiphertext() {
+        val legacy = JsonUtil.toJson(SubscriptionItem(remarks = "Legacy"))
+        subValues["legacy"] = legacy
+        assertEquals("Legacy", MmkvManager.decodeSubscription("legacy")?.remarks)
+        assertTrue(subValues.getValue("legacy").startsWith(AeadEnvelope.PREFIX))
+        assertNotEquals(legacy, subValues.getValue("legacy"))
+        assertEquals("Legacy", storedSubscription("legacy")?.remarks)
+        val migrated = subValues.getValue("legacy")
+        assertEquals("Legacy", MmkvManager.decodeSubscription("legacy")?.remarks)
+        assertEquals(migrated, subValues.getValue("legacy"))
+    }
+
+    @Test
+    fun legacyProfileMigratesToAuthenticatedCiphertext() {
+        val legacy = JsonUtil.toJson(ProfileItem.create(EConfigType.VLESS).apply { subscriptionId = "sub" })
+        profileValues["profile"] = legacy
+        assertEquals("sub", MmkvManager.decodeServerConfig("profile")?.subscriptionId)
+        val encrypted = profileValues.getValue("profile")
+        assertTrue(encrypted.startsWith(AeadEnvelope.PREFIX))
+        assertNotEquals(legacy, encrypted)
+        assertEquals(legacy, AeadEnvelope.openText(recordKey, encrypted, "record:PROFILE_FULL_CONFIG\u0000profile"))
+    }
+
+    @Test
+    fun copiedCiphertextCannotBeDecodedAsAnotherSubscription() {
+        val encrypted = protectedSubscription("original", SubscriptionItem(remarks = "Private"))
+        subValues["copied"] = encrypted
+        assertThrows(GeneralSecurityException::class.java) {
+            MmkvManager.decodeSubscription("copied")
+        }
+        assertEquals(encrypted, subValues["copied"])
+        verify(subs, never()).encode(any<String>(), any<String>())
     }
 
     @Test
@@ -119,8 +208,8 @@ class SubscriptionIndexTest {
     @Test
     fun duplicateIndexEntriesProduceOnlyOneSubscriptionRow() {
         mainValues["SUB_IDS"] = """["b","a","b","a"]"""
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
-        subValues["b"] = JsonUtil.toJson(SubscriptionItem(remarks = "Beta"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("b", SubscriptionItem(remarks = "Beta"))
 
         val rows = MmkvManager.decodeSubscriptions()
 
@@ -132,7 +221,7 @@ class SubscriptionIndexTest {
     fun repeatedAndBlankNamesDoNotMergeDifferentSubscriptions() {
         mainValues["SUB_IDS"] = """["a","b","c","d"]"""
         listOf("a" to "Same", "b" to "Same", "c" to "", "d" to " ").forEach { (id, name) ->
-            subValues[id] = JsonUtil.toJson(SubscriptionItem(remarks = name))
+            storeSubscription(id, SubscriptionItem(remarks = name))
         }
 
         assertEquals(listOf("a", "b", "c", "d"), MmkvManager.decodeSubscriptions().map { it.guid })
@@ -173,7 +262,7 @@ class SubscriptionIndexTest {
 
         assertEquals("new", MmkvManager.tryEncodeSubscription("new", SubscriptionItem(remarks = "New")))
 
-        assertEquals("New", JsonUtil.fromJson(subValues.getValue("new"), SubscriptionItem::class.java)?.remarks)
+        assertEquals("New", storedSubscription("new")?.remarks)
         assertEquals(listOf("a", "new"), MmkvManager.decodeSubsList())
         assertEquals(listOf("SUB_IDS" to true), mainWrites)
     }
@@ -184,14 +273,14 @@ class SubscriptionIndexTest {
 
         assertEquals("a", MmkvManager.tryEncodeSubscription("a", SubscriptionItem(remarks = "Renamed")))
 
-        assertEquals("Renamed", JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)?.remarks)
+        assertEquals("Renamed", storedSubscription("a")?.remarks)
         assertTrue(mainWrites.isEmpty())
     }
 
     @Test
     fun aSubscriptionTheStorageRefusesIsToldAndLeftAsItWas() {
         mainValues["SUB_IDS"] = """["a"]"""
-        val stored = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        val stored = protectedSubscription("a", SubscriptionItem(remarks = "Alpha"))
         subValues["a"] = stored
         refusedSubKeys += "a"
 
@@ -219,7 +308,7 @@ class SubscriptionIndexTest {
     @Test
     fun aStoredSubscriptionNoListNamesIsPutBackAsItWasStoredWhenTheListRefusesIt() {
         mainValues["SUB_IDS"] = """["a"]"""
-        val stored = JsonUtil.toJson(SubscriptionItem(remarks = "Unlisted"))
+        val stored = protectedSubscription("unlisted", SubscriptionItem(remarks = "Unlisted"))
         subValues["unlisted"] = stored
         refusedMainKeys += "SUB_IDS"
 
@@ -235,8 +324,8 @@ class SubscriptionIndexTest {
         mainValues["SUB_IDS"] = """["a","b"]"""
         mainValues["SUB_SERVERS_a"] = """["p1","p2"]"""
         mainValues["SELECTED_SERVER"] = "p2"
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
-        subValues["b"] = JsonUtil.toJson(SubscriptionItem(remarks = "Beta"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("b", SubscriptionItem(remarks = "Beta"))
 
         assertTrue(MmkvManager.tryRemoveSubscription("a"))
 
@@ -259,7 +348,7 @@ class SubscriptionIndexTest {
         mainValues["SUB_IDS"] = ids
         mainValues["SUB_SERVERS_a"] = """["p1"]"""
         mainValues["SELECTED_SERVER"] = "p1"
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
         refusedMainKeys += "SUB_IDS"
 
         mockStatic(Log::class.java).use {
@@ -279,7 +368,7 @@ class SubscriptionIndexTest {
         val ids = """["b","a","b"]"""
         mainValues["SUB_IDS"] = ids
         mainValues["SUB_SERVERS_a"] = """["p1"]"""
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
         refusedMainKeys += "SUB_SERVERS_a"
 
         mockStatic(Log::class.java).use {
@@ -296,7 +385,7 @@ class SubscriptionIndexTest {
     fun aSubscriptionTheStorageRefusesBackInItsListStaysOutOfItWithItsProfiles() {
         mainValues["SUB_IDS"] = """["a","b"]"""
         mainValues["SUB_SERVERS_a"] = """["p1"]"""
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
         // The first write is taken, the list of its profiles and the list put back are refused.
         mainWritesLeft = 1
 
@@ -315,7 +404,7 @@ class SubscriptionIndexTest {
     fun aDamagedListOfProfilesIsWrittenEmptyToo() {
         mainValues["SUB_IDS"] = """["a","b"]"""
         mainValues["SUB_SERVERS_a"] = "{"
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
 
         mockStatic(Log::class.java).use {
             assertTrue(MmkvManager.tryRemoveSubscription("a"))
@@ -329,7 +418,7 @@ class SubscriptionIndexTest {
 
     @Test
     fun theSubscriptionListIsRebuiltFromThePayloadsUnderTheProfileIndexLock() {
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
 
         assertEquals(listOf("a"), MmkvManager.decodeSubscriptions().map { it.guid })
 
@@ -374,11 +463,11 @@ class SubscriptionIndexTest {
     fun aSwitchTurnsTheSubscriptionAsStoredOnOrOffWithoutTouchingTheList() {
         mainValues["SUB_IDS"] = """["a"]"""
         // An update wrote its time after the list read the subscription.
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha", lastUpdated = 42L))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha", lastUpdated = 42L))
 
         assertTrue(MmkvManager.trySetSubscriptionEnabled("a", false))
 
-        val stored = JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)
+        val stored = storedSubscription("a")
         assertEquals(false, stored?.enabled)
         assertEquals(42L, stored?.lastUpdated)
         assertTrue(mainWrites.isEmpty())
@@ -387,7 +476,7 @@ class SubscriptionIndexTest {
     @Test
     fun aSwitchOfASubscriptionRemovedMeanwhileOrAlreadySoWritesNothing() {
         mainValues["SUB_IDS"] = """["a"]"""
-        val stored = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        val stored = protectedSubscription("a", SubscriptionItem(remarks = "Alpha"))
         subValues["a"] = stored
 
         assertTrue(MmkvManager.trySetSubscriptionEnabled("gone", false))
@@ -402,18 +491,19 @@ class SubscriptionIndexTest {
     @Test
     fun aSwitchOfASubscriptionThatCannotBeReadWritesItAsTheListShowsIt() {
         mainValues["SUB_IDS"] = """["a"]"""
-        subValues["a"] = "{"
+        val malformed = protectedJson("SUB", "a", "{")
+        subValues["a"] = malformed
 
         mockStatic(Log::class.java).use {
             assertTrue(MmkvManager.trySetSubscriptionEnabled("a", false))
         }
 
-        assertEquals(false, JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)?.enabled)
+        assertEquals(false, storedSubscription("a")?.enabled)
     }
 
     @Test
     fun aSwitchTheStorageRefusesIsToldAndLeavesTheSubscriptionAsItWas() {
-        val stored = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        val stored = protectedSubscription("a", SubscriptionItem(remarks = "Alpha"))
         subValues["a"] = stored
         refusedSubKeys += "a"
 
@@ -427,11 +517,11 @@ class SubscriptionIndexTest {
     @Test
     fun anUpdateTimeIsSetOnTheSubscriptionAsStoredWithoutTouchingTheList() {
         mainValues["SUB_IDS"] = """["a"]"""
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Edited meanwhile", enabled = false))
+        storeSubscription("a", SubscriptionItem(remarks = "Edited meanwhile", enabled = false))
 
         assertTrue(MmkvManager.trySetSubscriptionUpdated("a", 42L))
 
-        val stored = JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)
+        val stored = storedSubscription("a")
         assertEquals(42L, stored?.lastUpdated)
         assertEquals("Edited meanwhile", stored?.remarks)
         assertEquals(false, stored?.enabled)
@@ -465,11 +555,11 @@ class SubscriptionIndexTest {
     fun anUpdateOfASubscriptionStillStoredEndsWithItsTimeAndItsProfilesKept() {
         mainValues["SUB_IDS"] = """["a"]"""
         mainValues["SUB_SERVERS_a"] = """["p1"]"""
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
 
         assertTrue(MmkvManager.finishSubscriptionUpdate("a", 42L, null))
 
-        assertEquals(42L, JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)?.lastUpdated)
+        assertEquals(42L, storedSubscription("a")?.lastUpdated)
         assertEquals("""["p1"]""", mainValues["SUB_SERVERS_a"])
         verifyNoInteractions(profiles, raws, affiliations)
         assertTrue(mainWrites.isEmpty())
@@ -479,14 +569,14 @@ class SubscriptionIndexTest {
     fun anUpdateSetsTheUsageInfoItsPanelSentAndOneWithoutItClearsIt() {
         // The usage goes onto the subscription as stored, next to what an edit wrote during the download.
         mainValues["SUB_IDS"] = """["a"]"""
-        subValues["a"] = JsonUtil.toJson(
+        storeSubscription("a", 
             SubscriptionItem(remarks = "Edited meanwhile", usageInfo = SubscriptionUsageInfo(download = 1L, title = "Old"))
         )
         val usage = SubscriptionUsageInfo(upload = 2L, download = 3L, total = 10L, expire = 1_900_000_000L, title = "Plan")
 
         assertTrue(MmkvManager.finishSubscriptionUpdate("a", 42L, usage))
 
-        val stored = JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)
+        val stored = storedSubscription("a")
         assertEquals(usage, stored?.usageInfo)
         assertEquals(42L, stored?.lastUpdated)
         assertEquals("Edited meanwhile", stored?.remarks)
@@ -494,7 +584,7 @@ class SubscriptionIndexTest {
         // A panel that stops sending the headers: the box goes.
         assertTrue(MmkvManager.finishSubscriptionUpdate("a", 43L, null))
 
-        val cleared = JsonUtil.fromJson(subValues.getValue("a"), SubscriptionItem::class.java)
+        val cleared = storedSubscription("a")
         assertNull(cleared?.usageInfo)
         assertEquals(43L, cleared?.lastUpdated)
     }
@@ -511,7 +601,7 @@ class SubscriptionIndexTest {
     @Test
     fun aNewSubscriptionWrittenWhileTheListIsEmptyKeepsTheStoredOnesListed() {
         // A list left empty, as by a version before it existed: it stands for every subscription stored.
-        subValues["a"] = JsonUtil.toJson(SubscriptionItem(remarks = "Alpha"))
+        storeSubscription("a", SubscriptionItem(remarks = "Alpha"))
 
         assertEquals("d", MmkvManager.tryEncodeSubscription("d", SubscriptionItem(remarks = "Default"), listFirst = true))
 
@@ -520,13 +610,14 @@ class SubscriptionIndexTest {
 
     @Test
     fun anUpdateTimeLeavesAPayloadThatCannotBeReadAsItIs() {
-        subValues["a"] = "{"
+        val malformed = protectedJson("SUB", "a", "{")
+        subValues["a"] = malformed
 
         mockStatic(Log::class.java).use {
             assertTrue(MmkvManager.trySetSubscriptionUpdated("a", 42L))
         }
 
-        assertEquals("{", subValues["a"])
+        assertEquals(malformed, subValues["a"])
         verify(subs, never()).encode(any<String>(), any<String>())
     }
 
