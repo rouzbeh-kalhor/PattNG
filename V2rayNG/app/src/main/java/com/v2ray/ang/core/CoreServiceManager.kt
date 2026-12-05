@@ -30,6 +30,7 @@ import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
 import com.v2ray.ang.service.NetworkMonitor
+import com.v2ray.ang.service.CoreVpnService
 import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -184,13 +185,19 @@ object CoreServiceManager {
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
-        val result = CoreConfigManager.getV2rayConfig(service, guid)
+        val strict = MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false)
+        val vpnService = service as? CoreVpnService
+        if ((strict && vpnService?.strictSessionReady() != true) ||
+            (!strict && vpnService?.isStrictSession() == true)) {
+            throw StartFailure(service.getString(R.string.pattng_strict_requires_lockdown))
+        }
+        val result = CoreConfigManager.getV2rayConfig(service, guid, strict)
         // Runtime configuration contains credentials; never write it to logcat.
         if (!result.status) {
             if (result.localizedError) throw StartFailure(result.errorMessage)
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
         }
-        val securityProblem = ConnectionSecurity.inspect(result.content)
+        val securityProblem = ConnectionSecurity.inspect(result.content, strict)
         if (securityProblem != null) {
             LogUtil.w(AppConfig.TAG, "Runtime config rejected: " + securityProblem.name)
             throw StartFailure(service.getString(R.string.pattng_security_config_refused))

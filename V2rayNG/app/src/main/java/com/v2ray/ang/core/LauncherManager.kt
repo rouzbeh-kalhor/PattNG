@@ -15,6 +15,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.root.RootManager
+import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.service.CoreProxyOnlyService
 import com.v2ray.ang.service.CoreRootService
 import com.v2ray.ang.service.CoreVpnService
@@ -112,6 +113,10 @@ object LauncherManager {
         }
 
         val isRootMode = SettingsManager.isRootMode()
+        if (MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false) &&
+            (isRootMode || !SettingsManager.isVpnMode() || SettingsManager.isUsingHevTun())) {
+            error(context.getString(R.string.pattng_strict_requires_lockdown))
+        }
         if (isRootMode && !RootManager.isRootAvailable()) {
             LogUtil.e(AppConfig.TAG, "LauncherManager: root mode requires root but none available")
             error(context.getString(R.string.toast_root_required))

@@ -13,6 +13,8 @@ import android.os.StrictMode
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.LOOPBACK
 import com.v2ray.ang.BuildConfig
+import com.v2ray.ang.R
+import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.contracts.Tun2SocksControl
 import com.v2ray.ang.core.CoreServiceManager
@@ -31,6 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CoreVpnService : VpnService(), ServiceControl {
     private lateinit var mInterface: ParcelFileDescriptor
     private var isRunning = false
+    private var strictSession = false
+
+    internal fun strictSessionReady(): Boolean = strictSession && isAlwaysOn && isLockdownEnabled
+    internal fun isStrictSession(): Boolean = strictSession
     private var tun2SocksService: Tun2SocksControl? = null
     private val isStartingLock = AtomicBoolean(false)
 
@@ -123,7 +129,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
 
         // Start LAN sharing if enabled in settings
-        RootLanSharing.startClientSharing(this)
+        if (!strictSession) RootLanSharing.startClientSharing(this)
     }
 
     override fun stopService() {
@@ -148,6 +154,12 @@ class CoreVpnService : VpnService(), ServiceControl {
      * Prepares the VPN and configures it if preparation is successful.
      */
     private fun setupVpnService(): Boolean {
+        strictSession = MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false)
+        if (strictSession && (!isAlwaysOn || !isLockdownEnabled || !SettingsManager.isUsingXrayTun())) {
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE,
+                getString(R.string.pattng_strict_requires_lockdown))
+            return false
+        }
         val prepare = prepare(this)
         if (prepare != null) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: Permission not granted")
@@ -240,7 +252,7 @@ class CoreVpnService : VpnService(), ServiceControl {
      */
     private fun configureNetworkSettings(builder: Builder, ipv6: Boolean) {
         val vpnConfig = SettingsManager.getCurrentVpnInterfaceAddressConfig()
-        val bypassLan = SettingsManager.routingRulesetsBypassLan()
+        val bypassLan = !strictSession && SettingsManager.routingRulesetsBypassLan()
 
         // Configure IPv4 settings
         builder.setMtu(SettingsManager.getVpnMtu())
@@ -270,7 +282,8 @@ class CoreVpnService : VpnService(), ServiceControl {
         //if (MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED) == true) {
         //  builder.addDnsServer(PRIVATE_VLAN4_ROUTER)
         //} else {
-        addVpnDnsServers(SettingsManager.getVpnDnsServers(), ipv6, { builder.addDnsServer(it) }) { server, e ->
+        val dnsServers = if (strictSession) listOf(AppConfig.DNS_VPN) else SettingsManager.getVpnDnsServers()
+        addVpnDnsServers(dnsServers, ipv6, { builder.addDnsServer(it) }) { server, e ->
             LogUtil.w(AppConfig.TAG, "StartCore-VPN: skipping the VPN DNS server $server, which Android refuses, guid=${MmkvManager.getSelectServer()}", e)
         }
 
@@ -284,7 +297,7 @@ class CoreVpnService : VpnService(), ServiceControl {
      */
     private fun configurePlatformFeatures(builder: Builder) {
         builder.setMetered(false)
-        if (SettingsManager.isAppendingHttpProxy()) {
+        if (!strictSession && SettingsManager.isAppendingHttpProxy()) {
             builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOOPBACK, SettingsManager.getHttpPort()))
         }
     }
@@ -301,6 +314,12 @@ class CoreVpnService : VpnService(), ServiceControl {
      */
     private fun configurePerAppProxy(builder: Builder) {
         val selfPackageName = BuildConfig.APPLICATION_ID
+        if (strictSession) {
+            // The VPN provider needs its protected transport sockets. No other user
+            // application is excluded. Android lockdown covers process failure.
+            builder.addDisallowedApplication(selfPackageName)
+            return
+        }
 
         // If per-app proxy is not enabled, disallow the VPN service's own package and return
         if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PER_APP_PROXY) == false) {
