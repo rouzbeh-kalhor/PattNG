@@ -248,7 +248,8 @@ object HttpUtil {
             .connectTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
             .followRedirects(followRedirects)
-            .followSslRedirects(followRedirects)
+            // Never automatically redirect between HTTPS and cleartext HTTP.
+            .followSslRedirects(false)
 
         if (httpPort != 0) {
             builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(LOOPBACK, httpPort)))

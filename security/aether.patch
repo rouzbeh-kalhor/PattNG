@@ -1,0 +1,140 @@
+diff --git a/aether/src/tls.rs b/aether/src/tls.rs
+--- a/aether/src/tls.rs
++++ b/aether/src/tls.rs
+@@ -306,2 +306,2 @@
+-    /// of the options that give them. TLS server-certificate verification disabled
+-    /// (unconditional). What BoringSSL takes from a connection only goes on each one, see
++    /// of the options that give them. TLS peer verification remains enabled;
++    /// the transport supplies its identity checks. What BoringSSL takes from a connection only goes on each one, see
+@@ -311,1 +311,1 @@
+-        builder.set_verify(SslVerifyMode::NONE);
++        builder.set_verify(SslVerifyMode::PEER);
+@@ -943,12 +943,1 @@
+-/// Install TLS verification on an `SslContextBuilder`.
+-///
+-fn verify_enabled() -> bool {
+-    match std::env::var("AETHER_TLS_VERIFY") {
+-        Ok(value) => matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+-        Err(_) => team_run(),
+-    }
+-}
+-
+-fn team_run() -> bool {
+-    std::env::var("AETHER_TEAM").is_ok_and(|team| !team.trim().is_empty())
+-}
++// MASQUE verification is mandatory; environment settings cannot disable it.
+@@ -970,8 +959,1 @@
+-    if !verify_enabled() {
+-        builder.set_verify(SslVerifyMode::NONE);
+-        announce_once(
+-            "tls verification: disabled (--tls-verify enables pinning; on by default with --team)"
+-                .to_string(),
+-        );
+-        return Ok(());
+-    }
++    // Do not allow an unverified gateway even when the caller provides no pins.
+@@ -1003,4 +985,1 @@
+-        builder.set_verify(SslVerifyMode::NONE);
+-        announce_once(
+-            "tls verification: none (--tls-verify set but no pins configured)".to_string(),
+-        );
++        return Err(AetherError::Tls("MASQUE requires configured server certificate pins".into()));
+@@ -1451,27 +1430,7 @@
+-    #[test]
+-    fn a_zero_trust_run_verifies_the_gateway_unless_told_otherwise() {
+-        static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+-        let _held = ENV
+-            .lock()
+-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+-        let clear = || {
+-            for key in ["AETHER_TEAM", "AETHER_TLS_VERIFY"] {
+-                std::env::remove_var(key);
+-            }
+-        };
+-
+-        clear();
+-        assert!(!verify_enabled());
+-
+-        std::env::set_var("AETHER_TEAM", "example");
+-        assert!(verify_enabled());
+-
+-        std::env::set_var("AETHER_TLS_VERIFY", "false");
+-        assert!(!verify_enabled());
+-
+-        std::env::remove_var("AETHER_TEAM");
+-        std::env::set_var("AETHER_TLS_VERIFY", "1");
+-        assert!(verify_enabled());
+-
+-        clear();
+-    }
++    #[test]
++    fn masque_refuses_missing_or_disabled_pins() {
++        let mut builder = SslContextBuilder::new(SslMethod::tls()).unwrap();
++        assert!(install_verification(&mut builder, true, &[]).is_err());
++        assert!(install_verification(&mut builder, false, consts::MASQUE_PINS).is_err());
++        assert!(install_verification(&mut builder, true, consts::MASQUE_PINS).is_ok());
++    }
+diff --git a/aether/src/https.rs b/aether/src/https.rs
+--- a/aether/src/https.rs
++++ b/aether/src/https.rs
+@@ -8,1 +8,1 @@
+-use boring::ssl::{ConnectConfiguration, SslConnector, SslMethod};
++use boring::ssl::{ConnectConfiguration, SslConnector, SslMethod, SslVerifyMode};
+@@ -108,1 +108,1 @@
+-        let mut config = configuration(fingerprint)?;
++        let mut config = configuration(fingerprint, request.host)?;
+@@ -162,6 +162,5 @@
+-fn configuration(fingerprint: &Fingerprint) -> Result<ConnectConfiguration> {
+-    let mut builder =
+-        SslConnector::builder(SslMethod::tls()).map_err(|e| AetherError::Tls(e.to_string()))?;
+-    // TLS server-certificate verification disabled (unconditional), as the fingerprint has it:
+-    // the server name may be neither the HTTP host nor the address.
+-    fingerprint.apply(&mut builder, ALPN_H2_HTTP1)?;
++fn configuration(fingerprint: &Fingerprint, host: &str) -> Result<ConnectConfiguration> {
++    let mut builder =
++        SslConnector::builder(SslMethod::tls()).map_err(|e| AetherError::Tls(e.to_string()))?;
++    fingerprint.apply(&mut builder, ALPN_H2_HTTP1)?;
++    builder.set_verify(SslVerifyMode::PEER);
+@@ -172,2 +171,11 @@
+-    fingerprint.prepare(&mut config, ALPN_H2_HTTP1)?;
+-    Ok(config)
++    fingerprint.prepare(&mut config, ALPN_H2_HTTP1)?;
++    // Verify the HTTP authority, not a possibly different routing SNI or dial address.
++    // Disable the connector's automatic SNI-based hostname setup only after setting
++    // the actual identity on BoringSSL's certificate verification parameters.
++    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
++        config.param_mut().set_ip(ip).map_err(|e| AetherError::Tls(e.to_string()))?;
++    } else {
++        config.param_mut().set_host(host).map_err(|e| AetherError::Tls(e.to_string()))?;
++    }
++    config.set_verify_hostname(false);
++    Ok(config)
+diff --git a/aether/src/masque_h2.rs b/aether/src/masque_h2.rs
+--- a/aether/src/masque_h2.rs
++++ b/aether/src/masque_h2.rs
+@@ -180,1 +180,1 @@
+-    // pin_endpoint=false: SslVerifyMode::NONE (default, required for Cloudflare MASQUE edges)
++    // Missing or disabled pins cause an error; do not connect without verification.
+@@ -189,2 +189,2 @@
+-    // TLS server-certificate verification is unconditionally disabled
+-    // (see tls::install_verification), so the hostname check is skipped too.
++    // The pinned public key authenticates the gateway independently of SNI.
++    // install_verification rejects absent pins before we get here.
+diff --git a/aether/src/cli.rs b/aether/src/cli.rs
+--- a/aether/src/cli.rs
++++ b/aether/src/cli.rs
+@@ -142,2 +142,2 @@
+-  fingerprint as BoringSSL writes it, with what these change; certificates go
+-  unchecked, but for the MASQUE gateway's with --team or --tls-verify
++  fingerprint as BoringSSL writes it; HTTPS authenticates the HTTP authority,
++  and MASQUE requires the configured gateway public-key pins.
+@@ -151,3 +151,3 @@
+-  --tls-verify             hold the certificate of the MASQUE gateway to the
+-                           pins aether carries (on by default with --team;
+-                           AETHER_TLS_VERIFY=0 turns it off)
++  --tls-verify             retained for compatibility; gateway certificate
++                           pinning is mandatory in this hardened build and
++                           cannot be disabled by an environment variable.
+@@ -463,1 +463,1 @@
+-  AETHER_TLS_VERIFY                --tls-verify (on by default with --team)
++  AETHER_TLS_VERIFY                legacy option; gateway verification is mandatory

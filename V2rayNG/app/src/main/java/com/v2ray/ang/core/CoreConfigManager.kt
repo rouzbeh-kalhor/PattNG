@@ -948,7 +948,12 @@ object CoreConfigManager {
             inbound1.settings = V2rayConfig.InboundBean.InSettingsBean()
         }
 
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) != true) {
+        val sharing = MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) == true
+        // The standard listener must not be shared without credentials.
+        require(!sharing || !enableLocalProxy || (socksUsername != null && socksPassword != null)) {
+            "LAN proxy sharing requires a SOCKS username and password"
+        }
+        if (!sharing) {
             inbound1.listen = AppConfig.LOOPBACK
         }
         inbound1.port = socksPort
@@ -984,6 +989,8 @@ object CoreConfigManager {
             inbound2.tag = EConfigType.HTTP.name.lowercase()
             inbound2.port = SettingsManager.getHttpPort()
             inbound2.protocol = EConfigType.HTTP.name.lowercase()
+            // Legacy HTTP listener has no validated LAN authentication policy.
+            inbound2.listen = AppConfig.LOOPBACK
             inbound2.settings?.auth = null
             inbound2.settings?.udp = null
             v2rayConfig.inbounds.add(inbound2)
