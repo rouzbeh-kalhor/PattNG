@@ -1,7 +1,7 @@
 package com.v2ray.ang.security
 
-import org.junit.Assert.*
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
 import java.security.GeneralSecurityException
 import javax.crypto.spec.SecretKeySpec
 
@@ -21,7 +21,7 @@ class AeadEnvelopeTest {
         fun rejected(k: SecretKeySpec, bytes: ByteArray, aad: String) {
             try {
                 AeadEnvelope.open(k, bytes, aad)
-                fail("Unauthenticated ciphertext was accepted")
+                throw AssertionError("Unauthenticated ciphertext was accepted")
             } catch (_: GeneralSecurityException) { }
         }
         rejected(other, data, "a")

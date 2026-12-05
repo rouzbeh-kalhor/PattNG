@@ -1,0 +1,7 @@
+# Candidate CI (ARM64 review only)
+
+The candidate branch replaces upstream's signed release workflow with a read-only review build. It checks out the pinned submodules, verifies the Aether overlay, builds Xray from the fork's pinned source rather than downloading a mismatched release AAR, verifies pinned routing assets, and runs Kotlin JVM tests before packaging. Native build scripts retain their original ABI defaults for local use; CI requests ARM64 only.
+
+Review artifacts are debug-signed and must not be used as production or distributed as an upstream update. The upstream release workflow is intentionally removed on this branch, not from the fork's default branch. The candidate uses the upstream application ID, so a differently signed APK cannot replace an upstream installation. Test on a separate device or profile without deleting the user's existing app.
+
+Action commits and source submodules are pinned; Java 21, the Go toolchain line from go.mod, Rust stable and the runner image are not fully immutable. The Psiphon server list still uses the upstream signed-list acquisition flow. SHA256/Git blob verification proves the selected routing assets match their recorded bytes, not that upstream content is benign. Dependency inventories are not a complete SBOM or a vulnerability scan. Android/native and network validation, independent provenance, signing policy and license review remain release gates. No build result is asserted by this file.

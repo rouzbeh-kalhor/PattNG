@@ -1,78 +1,136 @@
-name: Test
+name: Hardening review build
 
 on:
   push:
     branches:
-      - master
-  pull_request:
-    branches:
-      - master
+      - security/hardening-v0.1
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: hardening-review-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Run Unit Tests & Build Check
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./V2rayNG
-
+  review:
+    if: github.repository == 'rouzbeh-kalhor/PattNG' && github.ref == 'refs/heads/security/hardening-v0.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PATTNG_ABIS: arm64-v8a
+      GOTOOLCHAIN: local
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - name: Checkout pinned source and submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: 'recursive'
-          fetch-depth: '0'
+          submodules: recursive
           persist-credentials: false
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
+      - name: Verify native source baseline
+        run: |
+          set -euo pipefail
+          test "$(git -C AndroidLibXrayLite rev-parse HEAD)" = 21404f2ab5732072b6fde1607366e82a050dadf4
+          test "$(git -C aether rev-parse HEAD)" = d58f9d568083129ce2c767c85054021eb3ee6a38
+          test "$(git -C hev-socks5-tunnel rev-parse HEAD)" = 75dbc1e9ace6c70d3d1b94df7c283efe1de7effc
+          python3 security/apply_aether.py --check
+
+      - name: Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
 
-      - name: Fetch AndroidLibXrayLite tag
+      - name: Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+
+      - name: Install pinned NDK
         run: |
-          pushd ${{ github.workspace }}/AndroidLibXrayLite
-          CURRENT_TAG=$(git describe --tags --abbrev=0)
-          echo "Current tag in this repo: $CURRENT_TAG"
-          echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
-          popd
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 "ndk;30.0.16248370"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
-      - name: Download libv2ray
-        uses: robinraju/release-downloader@v1.13
+      - name: Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          repository: '2dust/AndroidLibXrayLite'
-          tag: ${{ env.CURRENT_TAG }}
-          fileName: 'libv2ray.aar'
-          out-file-path: V2rayNG/app/libs/
+          go-version-file: AndroidLibXrayLite/go.mod
+          cache: false
+          check-latest: false
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+      - name: Build Xray AAR from pinned source
+        run: bash security/build-xray-review.sh
+
+      - name: Kotlin regression tests
+        working-directory: V2rayNG
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest --stacktrace
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          build-root-directory: ./V2rayNG
+          toolchain: stable
+          targets: aarch64-linux-android
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Apply native overlay and compile ARM64 libraries
+        run: |
+          bash compile-hevtun.sh
+          bash compile-aether.sh
+          bash compile-psiphon.sh
+          bash compile-pt.sh
+          mkdir -p V2rayNG/app/libs
+          for directory in libs libs-aether libs-psiphon libs-pt; do
+            cp -r "$directory/." V2rayNG/app/libs/
+          done
+          bash fetch-psiphon-servers.sh
 
-      - name: Run unit tests
-        run: ./gradlew test --stacktrace
+      - name: Build review APK
+        working-directory: V2rayNG
+        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.1-review --stacktrace
 
-      - name: Build debug APKs
-        run: ./gradlew assemblePlaystoreDebug assembleFdroidDebug --stacktrace
+      - name: Verify artifact completeness and record provenance
+        run: |
+          set -euo pipefail
+          mkdir -p review-output
+          mapfile -t apks < <(find V2rayNG/app/build/outputs/apk/playstore/debug -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" review-output/
+          apk="review-output/$(basename "${apks[0]}")"
+          for lib in libgojni.so libaether.so libpsiphon-tunnel-core.so liblyrebird.so libhev-socks5-tunnel.so libhevsockstun.so; do
+            unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$lib"
+          done
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+          (
+            echo "REVIEW ONLY: debug signing; not a production release."
+            git rev-parse HEAD
+            git submodule status --recursive
+            java -version 2>&1
+            go version
+            rustc --version
+            sha256sum V2rayNG/app/libs/libv2ray.aar
+          ) > review-output/build-inputs.txt
+          (cd review-output && sha256sum ./*.apk > SHA256SUMS)
+          (cd AndroidLibXrayLite && go list -m -json all) > review-output/go-modules.json
+          cargo metadata --locked --format-version 1 --manifest-path aether/aether/Cargo.toml > review-output/cargo-metadata.json
 
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: Upload review artifact (no release, no production key)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: test-results
-          path: V2rayNG/app/build/reports/tests/
+          name: pattng-arm64-review
+          path: review-output/
+          if-no-files-found: error
           retention-days: 7
 
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit-review
+          path: V2rayNG/app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
