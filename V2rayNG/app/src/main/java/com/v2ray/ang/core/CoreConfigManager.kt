@@ -3,6 +3,7 @@ package com.v2ray.ang.core
 import android.content.Context
 import android.net.InetAddresses
 import com.v2ray.ang.security.SmartFailoverPolicy
+import com.v2ray.ang.security.ProbeBudget
 import android.text.TextUtils
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -68,7 +69,10 @@ object CoreConfigManager {
                     errorMessage = context.getString(R.string.pattng_smart_unsupported), localizedError = true)
             }
             val v2rayConfig = buildUnifiedConfig(configContext, strict)
-            if (smart) SmartFailoverPolicy.apply(v2rayConfig, requireNotNull(primary).resolvedEntries.size)
+            if (smart) SmartFailoverPolicy.apply(
+                v2rayConfig, requireNotNull(primary).resolvedEntries.size,
+                MmkvManager.decodeSettingsBool(ProbeBudget.PREF_LOW_POWER, false),
+            )
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             unbuiltRoutingTarget(v2rayConfig)?.let { return routingTargetFailure(context, guid, it) }
             unbuiltGroupFallback(v2rayConfig)?.let { return groupFallbackFailure(context, guid, it) }
@@ -1833,22 +1837,14 @@ object CoreConfigManager {
         return BalancerStrategy(balancer, observatory, burstObservatory)
     }
 
-    private fun decodeObservatoryDuration(key: String, default: String): String {
-        val value = MmkvManager.decodeSettingsString(key)?.trim()
-        return if (!value.isNullOrEmpty() && AppConfig.OBSERVATORY_DURATION_PATTERN.matches(value)) {
-            value
-        } else {
-            default
-        }
-    }
+    private fun decodeObservatoryDuration(key: String, default: String): String =
+        ProbeBudget.duration(
+            MmkvManager.decodeSettingsString(key), default,
+            timeout = key == AppConfig.PREF_OBSERVATORY_LEAST_LOAD_TIMEOUT,
+        )
 
-    private fun decodeObservatorySampling(): Int {
-        return MmkvManager.decodeSettingsString(AppConfig.PREF_OBSERVATORY_LEAST_LOAD_SAMPLING)
-            ?.trim()
-            ?.toIntOrNull()
-            ?.takeIf { it > 0 }
-            ?: AppConfig.OBSERVATORY_LEAST_LOAD_SAMPLING.toInt()
-    }
+    private fun decodeObservatorySampling(): Int =
+        ProbeBudget.sampling(MmkvManager.decodeSettingsString(AppConfig.PREF_OBSERVATORY_LEAST_LOAD_SAMPLING))
 
     /**
      * Carry balancer data plus optional probe settings for later merge.

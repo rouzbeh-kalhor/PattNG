@@ -15,7 +15,7 @@ internal object SmartFailoverPolicy {
      * Xray leastLoad ranks healthy nodes by RTT variation and average RTT.
      * Each new flow is assigned one qualified member; existing flows are not migrated.
      */
-    fun apply(config: V2rayConfig, expectedMembers: Int) {
+    fun apply(config: V2rayConfig, expectedMembers: Int, lowPower: Boolean = false) {
         require(acceptsCount(expectedMembers)) { "Smart failover requires 2 to 8 supported members" }
         val balancer = requireNotNull(config.routing.balancers?.singleOrNull()) {
             "Smart failover requires exactly one policy group"
@@ -47,7 +47,7 @@ internal object SmartFailoverPolicy {
             pingConfig = V2rayConfig.BurstObservatoryObject.PingConfigObject(
                 destination = AppConfig.DELAY_TEST_URL,
                 httpMethod = "HEAD",
-                interval = "60s",
+                interval = ProbeBudget.smartInterval(lowPower),
                 sampling = 4,
                 timeout = "5s",
                 // No optional direct connectivity probe.
