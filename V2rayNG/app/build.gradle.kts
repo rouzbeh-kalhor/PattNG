@@ -14,7 +14,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.patterniha.pattng"
+        applicationId = "com.rouzka.aetherlite"
         minSdk = 29
         targetSdk = 37
         versionCode = 765
@@ -123,7 +123,7 @@ android {
                     else
                         "universal"
 
-                    output.outputFileName = "PattNG_${variant.versionName}_${abi}.apk"
+                    output.outputFileName = "AetherLite_${variant.versionName}_${abi}.apk"
                     if (versionCodes.containsKey(abi)) {
                         output.versionCodeOverride =
                             (1000000 * versionCodes[abi]!!).plus(variant.versionCode)

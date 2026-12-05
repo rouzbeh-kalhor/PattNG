@@ -143,7 +143,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
+        AetherLiteScreen(mainViewModel, onAction, onNavigate)
     }
 
     private fun handleMainAction(action: MainAction) {
