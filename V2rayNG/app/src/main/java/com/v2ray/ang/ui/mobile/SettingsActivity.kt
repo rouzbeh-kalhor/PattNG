@@ -39,6 +39,7 @@ import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.security.SmartFailoverPolicy
+import com.v2ray.ang.security.ProbeBudget
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.CollapsiblePreferenceGroupHeader
@@ -96,6 +97,7 @@ fun SettingsScreen(
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var modeSettingsExpanded by rememberSaveable { mutableStateOf(true) }
 
+    var lowPowerProbes by remember { mutableStateOf(MmkvManager.decodeSettingsBool(ProbeBudget.PREF_LOW_POWER, false)) }
     var smartFailover by remember { mutableStateOf(MmkvManager.decodeSettingsBool(SmartFailoverPolicy.PREF_ENABLED, false)) }
     var strictSecurity by remember { mutableStateOf(MmkvManager.decodeSettingsBool(ConnectionSecurity.PREF_STRICT, false)) }
     var localDns by rememberMmkvBool(AppConfig.PREF_LOCAL_DNS_ENABLED, true)
@@ -236,6 +238,17 @@ fun SettingsScreen(
                     if (MmkvManager.encodeSettings(SmartFailoverPolicy.PREF_ENABLED, value)) {
                         smartFailover = value
                         SettingsChangeManager.notifySettingChanged(SmartFailoverPolicy.PREF_ENABLED)
+                    }
+                }
+            )
+            SettingsSwitchItem(
+                title = stringResource(R.string.pattng_low_power_title),
+                summary = stringResource(R.string.pattng_low_power_summary),
+                checked = lowPowerProbes,
+                onCheckedChange = { value ->
+                    if (MmkvManager.encodeSettings(ProbeBudget.PREF_LOW_POWER, value)) {
+                        lowPowerProbes = value
+                        SettingsChangeManager.notifySettingChanged(ProbeBudget.PREF_LOW_POWER)
                     }
                 }
             )

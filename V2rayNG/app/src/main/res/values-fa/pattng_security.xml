@@ -17,4 +17,6 @@
     <string name="pattng_smart_title">تغییر مسیر هوشمند (آزمایشی)</string>
     <string name="pattng_smart_summary">برای یک گروه شامل ۲ تا ۸ پروفایل رمزنگاری‌شده پشتیبانی‌شده با IP عددی. تأخیر، نوسان و خطاهای اتصال بررسی می‌شوند. اگر مسیر مناسب وجود نداشته باشد، ترافیک گروه مسدود می‌شود. اتصال مجدد لازم است.</string>
     <string name="pattng_smart_unsupported">تغییر مسیر هوشمند نیازمند یک گروه شامل ۲ تا ۸ پروفایل WireGuard یا TLS/REALITY پشتیبانی‌شده با IP عددی است.</string>
+    <string name="pattng_low_power_title">نمونه‌برداری کم‌مصرف</string>
+    <string name="pattng_low_power_summary">میانگین فاصله نمونه‌برداری هر مسیر از یک دقیقه به سه دقیقه افزایش می‌یابد. تشخیص خرابی ممکن است دیرتر انجام شود. اتصال مجدد لازم است.</string>
 </resources>
