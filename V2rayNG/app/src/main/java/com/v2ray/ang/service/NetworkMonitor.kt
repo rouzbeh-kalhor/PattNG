@@ -43,7 +43,7 @@ class NetworkMonitor(
     // PattNG: the network callbacks run on a thread of ConnectivityManager, register and unregister on the main
     // thread, so the state below is read and written under this lock.
     private val lock = Any()
-    private var upstream: Network? = null
+    private val upstream = UpstreamTracker<Network>()
     private var handoverJob: Job? = null
     private var registered = false
 
@@ -72,20 +72,34 @@ class NetworkMonitor(
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val previous = synchronized(lock) { upstream.also { upstream = network } }
-            onUnderlyingNetworksChanged(arrayOf(network))
-            if (previous != null && previous != network) {
-                scheduleHandover(network)
+            synchronized(lock) {
+                if (!registered) return@synchronized
+                when (upstream.available(network)) {
+                    UpstreamTracker.Availability.INITIAL -> onUnderlyingNetworksChanged(arrayOf(network))
+                    UpstreamTracker.Availability.UNCHANGED -> Unit
+                    UpstreamTracker.Availability.HANDOVER -> {
+                        onUnderlyingNetworksChanged(arrayOf(network))
+                        scheduleHandover(network)
+                    }
+                }
             }
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            // it's a good idea to refresh capabilities
-            onUnderlyingNetworksChanged(arrayOf(network))
+            synchronized(lock) {
+                if (registered && upstream.current == network) {
+                    onUnderlyingNetworksChanged(arrayOf(network))
+                }
+            }
         }
 
         override fun onLost(network: Network) {
-            onUnderlyingNetworksChanged(null)
+            synchronized(lock) {
+                if (!registered || !upstream.lost(network)) return@synchronized
+                handoverJob?.cancel()
+                handoverJob = null
+                onUnderlyingNetworksChanged(null)
+            }
         }
     }
 
@@ -116,7 +130,7 @@ class NetworkMonitor(
             handoverJob?.cancel()
             handoverJob = null
             handoverScope.coroutineContext.cancelChildren()
-            upstream = null
+            upstream.reset()
             if (!registered) return
             registered = false
         }
@@ -131,7 +145,7 @@ class NetworkMonitor(
         LogUtil.i(AppConfig.TAG, "NetworkMonitor: Upstream is now $network")
         synchronized(lock) {
             // PattNG: a network callback that arrives after unregister() schedules nothing.
-            if (!registered) return
+            if (!registered || upstream.current != network) return
             handoverJob?.cancel()
             handoverJob = handoverScope.launch {
                 try {
@@ -139,7 +153,20 @@ class NetworkMonitor(
                     // PattNG: cancelling ends the wait above, not a handover that has just come out of it. The handover
                     // goes on only once claimed under the gate, which unregister() closes first: an unregistered monitor
                     // claims nothing and calls nothing.
-                    gate.runClaimed({ claimHandover(this@NetworkMonitor) }) { onHandover(this@NetworkMonitor) }
+                    // Recheck the target after debounce. A newer network or loss invalidates
+                    // this job. Keep lock order identical to unregister(): monitor then gate.
+                    // Retry a bounded number of times if an earlier reload is still running.
+                    repeat(4) { attempt ->
+                        val claimed = synchronized(lock) {
+                            if (!registered || upstream.current != network) return@launch
+                            gate.whileOpen { claimHandover(this@NetworkMonitor) } == true
+                        }
+                        if (claimed) {
+                            onHandover(this@NetworkMonitor)
+                            return@launch
+                        }
+                        if (attempt < 3) delay(1000L shl attempt)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
