@@ -30,6 +30,7 @@ import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
 import com.v2ray.ang.service.NetworkMonitor
+import com.v2ray.ang.security.ConnectionSecurity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
@@ -188,6 +189,11 @@ object CoreServiceManager {
         if (!result.status) {
             if (result.localizedError) throw StartFailure(result.errorMessage)
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
+        }
+        val securityProblem = ConnectionSecurity.inspect(result.content)
+        if (securityProblem != null) {
+            LogUtil.w(AppConfig.TAG, "Runtime config rejected: " + securityProblem.name)
+            throw StartFailure(service.getString(R.string.pattng_security_config_refused))
         }
         // The build can take seconds, resolving server names: a stop, or a stop and a new start, that came
         // meanwhile owns the cores, which a reload must leave alone from here on.
