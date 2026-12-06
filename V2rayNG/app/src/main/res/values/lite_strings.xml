@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">Gateway certificate pinning enabled</string>
+    <string name="lite_gateway_unverified">Gateway certificate verification disabled</string>
+    <string name="lite_gateway_warning">TLS is encrypted, but the gateway is not authenticated. MITM protection is not guaranteed.</string>
+    <string name="lite_gateway_verify">Verify gateway certificate</string>
+    <string name="lite_gateway_verify_hint">Enforce public-key pins for MASQUE. Off is compatibility mode.</string>
+    <string name="lite_presets">Ready profiles</string>
+    <string name="lite_preset_maximum_speed">Maximum Speed</string>
+    <string name="lite_preset_anti_sanction">Anti-Sanction</string>
+    <string name="lite_presets_hint">Presets keep your verification preference and use automatic endpoints.</string>
+    <string name="lite_installed_version">Installed version: %1$s</string>
+    <string name="lite_update_disconnect">Disconnect VPN before updating.</string>
+    <string name="lite_update_no_release">No signed Lite update is published yet.</string>
+    <string name="lite_update_signer_mismatch">Signing key differs from the installed app. Installation blocked.</string>
+    <string name="lite_update_download_failed">Download or APK verification failed.</string>
+    <string name="lite_update_install_error">Could not open Android installer.</string>
+    <string name="lite_update_install_permission">Allow installation from this app, then tap Update now again.</string>
+    <string name="lite_update_downloading">Downloading and verifying…</string>
+    <string name="lite_update_channel_note">Aether Lite review channel. Only newer APKs signed with the installed key can be installed.</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">Fixação do certificado do gateway ativada</string>
+    <string name="lite_gateway_unverified">Verificação do certificado do gateway desativada</string>
+    <string name="lite_gateway_warning">TLS é criptografado, mas o gateway não é autenticado. Proteção contra MITM não garantida.</string>
+    <string name="lite_gateway_verify">Verificar certificado do gateway</string>
+    <string name="lite_gateway_verify_hint">Verifica as chaves públicas MASQUE. Desativado: compatibilidade.</string>
+    <string name="lite_presets">Perfis prontos</string>
+    <string name="lite_preset_maximum_speed">Velocidade máxima</string>
+    <string name="lite_preset_anti_sanction">Antissanções</string>
+    <string name="lite_presets_hint">Os perfis mantêm sua preferência de verificação e usam gateways automáticos.</string>
+    <string name="lite_installed_version">Versão instalada: %1$s</string>
+    <string name="lite_update_disconnect">Desconecte a VPN antes de atualizar.</string>
+    <string name="lite_update_no_release">Ainda não há atualização Lite assinada publicada.</string>
+    <string name="lite_update_signer_mismatch">A chave de assinatura é diferente. Instalação bloqueada.</string>
+    <string name="lite_update_download_failed">Falha no download ou na verificação do APK.</string>
+    <string name="lite_update_install_error">Não foi possível abrir o instalador Android.</string>
+    <string name="lite_update_install_permission">Permita a instalação por este app e toque em Atualizar novamente.</string>
+    <string name="lite_update_downloading">Baixando e verificando…</string>
+    <string name="lite_update_channel_note">Canal de testes Aether Lite. Só instala APKs mais novos assinados pela mesma chave.</string>
+</resources>

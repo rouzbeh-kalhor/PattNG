@@ -5,6 +5,11 @@ on:
     branches:
       - apps/aether-lite
   workflow_dispatch:
+    inputs:
+      publish_update:
+        description: Publish a signed Lite review update after CI passes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,7 +74,7 @@ jobs:
         working-directory: V2rayNG
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest --stacktrace
+          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin --stacktrace
 
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
@@ -90,7 +95,7 @@ jobs:
 
       - name: Build review APK
         working-directory: V2rayNG
-        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.2.1-lite-review --stacktrace
+        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.2.2-lite-review --stacktrace
 
       - name: Verify artifact completeness and record provenance
         run: |
@@ -136,3 +141,69 @@ jobs:
           path: V2rayNG/app/build/reports/tests/
           if-no-files-found: ignore
           retention-days: 7
+
+  publish:
+    needs: review
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_update && github.repository == 'rouzbeh-kalhor/PattNG' && github.ref == 'refs/heads/apps/aether-lite'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android signing tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'build-tools;37.0.0'
+      - name: Download exact successful CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name aether-lite-arm64-review --dir review-output
+          (cd review-output && sha256sum --check SHA256SUMS)
+      - name: Sign and publish immutable Lite update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEY_B64: ${{ secrets.AETHER_LITE_SIGNING_KEY_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AETHER_LITE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.AETHER_LITE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AETHER_LITE_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEY_B64:?Missing AETHER_LITE_SIGNING_KEY_B64}"
+          : "${KEYSTORE_PASSWORD:?Missing AETHER_LITE_KEYSTORE_PASSWORD}"
+          : "${KEY_PASSWORD:?Missing AETHER_LITE_KEY_PASSWORD}"
+          : "${KEY_ALIAS:?Missing AETHER_LITE_KEY_ALIAS}"
+          keyfile="$(mktemp)"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$keyfile"
+          mapfile -t apks < <(find review-output -maxdepth 1 -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          name="$(basename "${apks[0]}")"
+          [[ "$name" =~ ^AetherLite_([0-9]+\.[0-9]+\.[0-9]+)-lite-review_arm64-v8a\.apk$ ]]
+          version="${BASH_REMATCH[1]}"
+          tag="aether-lite-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Refusing to overwrite published version $tag"
+            exit 1
+          fi
+          mkdir -p signed-output
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$signer" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "signed-output/$name" "${apks[0]}"
+          "$signer" verify --verbose --print-certs "signed-output/$name"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "signed-output/$name" > signed-output/apk-badging.txt
+          grep -F "package: name='com.rouzka.aetherlite.review'" signed-output/apk-badging.txt
+          grep -F "versionName='$version-lite-review'" signed-output/apk-badging.txt
+          (cd signed-output && sha256sum "$name" > SHA256SUMS)
+          gh release create "$tag" "signed-output/$name" signed-output/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "Aether Lite $version (review)" --notes "Signed experimental ARM64 review. Source: $GITHUB_SHA. CI passed; device validation is separate. Gateway verification is optional; compatibility mode does not authenticate the MASQUE server."

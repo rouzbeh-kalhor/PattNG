@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">已啟用閘道憑證釘選</string>
+    <string name="lite_gateway_unverified">已停用閘道憑證驗證</string>
+    <string name="lite_gateway_warning">TLS 仍加密，但閘道身分未經驗證，無法保證抵禦中間人攻擊。</string>
+    <string name="lite_gateway_verify">驗證閘道憑證</string>
+    <string name="lite_gateway_verify_hint">驗證 MASQUE 公開金鑰。關閉即相容模式。</string>
+    <string name="lite_presets">預設設定檔</string>
+    <string name="lite_preset_maximum_speed">最高速度</string>
+    <string name="lite_preset_anti_sanction">反制裁</string>
+    <string name="lite_presets_hint">預設保留驗證設定並自動選擇閘道。</string>
+    <string name="lite_installed_version">已安裝版本：%1$s</string>
+    <string name="lite_update_disconnect">更新前請中斷 VPN。</string>
+    <string name="lite_update_no_release">尚未發佈已簽署的 Lite 更新。</string>
+    <string name="lite_update_signer_mismatch">簽署金鑰不同，已封鎖安裝。</string>
+    <string name="lite_update_download_failed">下載或 APK 驗證失敗。</string>
+    <string name="lite_update_install_error">無法開啟 Android 安裝程式。</string>
+    <string name="lite_update_install_permission">允許從此應用程式安裝後，再次點擊更新。</string>
+    <string name="lite_update_downloading">正在下載並驗證…</string>
+    <string name="lite_update_channel_note">Aether Lite 測試頻道。僅安裝以相同金鑰簽署的新版 APK。</string>
+</resources>

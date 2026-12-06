@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class AetherLiteProfileTest {
-    @Test fun fixedAuthenticatedMasqueOnly() {
+    @Test fun fixedMasqueOnly() {
         val profile = AetherLiteProfile.build(AetherTransport.HTTP3, AetherIpVersion.DUAL, AetherLiteProfile.GATEWAY)
         assertEquals(EConfigType.AETHER, profile.configType)
         assertEquals("masque", profile.aetherProtocol)
@@ -26,6 +26,7 @@ class AetherLiteProfileTest {
         assertEquals("h2", p.aetherTransport)
         assertEquals("both", p.aetherIpVersion)
         assertEquals("cloudflareaccess.com", p.aetherMasqueSni)
+        assertEquals(false, p.aetherLiteVerifyGateway)
         assertEquals("balanced", p.aetherScanMode)
         assertEquals("chrome", p.aetherFingerprint)
         assertEquals("off", p.aetherPsiphon)
@@ -58,6 +59,44 @@ class AetherLiteProfileTest {
         val scanned = AetherLiteProfile.build(endpoint = ipv4)
         assertNull(scanned.server)
         assertNull(scanned.serverPort)
+    }
+
+    @Test fun readyProfilesPreserveTypedSettingsAndTrustChoice() {
+        val speed = AetherLiteProfile.Preset.MAXIMUM_SPEED.profile()
+        val access = AetherLiteProfile.Preset.ANTI_SANCTION.profile(verifyGateway = true)
+        for (profile in listOf(speed, access)) {
+            assertEquals("masque", profile.aetherProtocol)
+            assertEquals("h2", profile.aetherTransport)
+            assertEquals("both", profile.aetherIpVersion)
+            assertEquals("www.cloudflare.com", profile.aetherMasqueSni)
+            assertEquals("balanced", profile.aetherScanMode)
+            assertEquals("chrome", profile.aetherFingerprint)
+            assertEquals(false, profile.insecure)
+            assertNull(profile.server)
+            assertNull(profile.serverPort)
+            assertNull(profile.aetherCommand)
+        }
+        assertEquals(false, speed.aetherLiteVerifyGateway)
+        assertEquals(true, access.aetherLiteVerifyGateway)
+        assertEquals("off", speed.aetherPsiphon)
+        assertNull(speed.aetherExitLoc)
+        assertEquals("chain", access.aetherPsiphon)
+        assertEquals("direct", access.aetherPsiphonMode)
+        assertEquals("US", access.aetherPsiphonRegion)
+        assertEquals(true, access.aetherPsiphonBundledList)
+        assertNull(access.aetherExitLoc)
+    }
+
+    @Test fun gatewayVerificationPropagatesToBothScanAndSession() {
+        val flag = com.v2ray.ang.core.AetherCoreManager.LITE_UNVERIFIED_GATEWAY
+        for (scan in listOf(false, true)) {
+            val compatible = AetherLiteProfile.build()
+            val pinned = AetherLiteProfile.build(verifyGateway = true)
+            val legacy = AetherLiteProfile.build().apply { aetherLiteVerifyGateway = null }
+            assertTrue(flag in com.v2ray.ang.core.AetherCoreManager.buildArguments(compatible, 10819, scan))
+            assertFalse(flag in com.v2ray.ang.core.AetherCoreManager.buildArguments(pinned, 10819, scan))
+            assertFalse(flag in com.v2ray.ang.core.AetherCoreManager.buildArguments(legacy, 10819, scan))
+        }
     }
 
     @Test fun arbitraryIdentityNotAccepted() {

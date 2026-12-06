@@ -15,11 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.core.AetherCoreManager
 import com.v2ray.ang.core.AetherIdentityManager
 import com.v2ray.ang.core.AetherKeys
@@ -51,6 +54,7 @@ private val Pale = Color(0xFFE5F0F7)
 private suspend fun storeLiteProfile(
     transport: AetherTransport, family: AetherIpVersion, gateway: String, endpoint: AetherEndpoint?,
     scanMode: AetherScanMode, psiphon: Boolean, country: String, autoReconnect: Boolean,
+    verifyGateway: Boolean,
 ) = withContext(Dispatchers.IO) {
     // This is the independently installed Lite package, never the original PattNG storage.
     check(MmkvManager.encodeSettings(AppConfig.PREF_MODE, AppConfig.VPN))
@@ -61,8 +65,8 @@ private suspend fun storeLiteProfile(
     check(MmkvManager.encodeSettings(AppConfig.PREF_PROXY_SHARING, false))
     check(MmkvManager.encodeSettings(AppConfig.PREF_ROUTE_ONLY_ENABLED, false))
     check(MmkvManager.encodeSettings(AppConfig.PREF_VPN_BYPASS_LAN, "2"))
-    // Strict Mode in the shared engine does not yet support Aether. Pin verification is native
-    // and mandatory regardless of this preference.
+    // Strict Mode in the shared engine does not yet support Aether. The dedicated
+    // MASQUE gateway verification setting is separate from the shared Xray policy.
     check(MmkvManager.encodeSettings(ConnectionSecurity.PREF_STRICT, false))
     check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_AUTO_RECONNECT, autoReconnect))
     check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_LAST_SCAN, endpoint?.toString()))
@@ -71,12 +75,12 @@ private suspend fun storeLiteProfile(
             port = "0-65535", outboundTag = AppConfig.TAG_PROXY),
     )))
     MmkvManager.encodeServerConfig(AetherLiteProfile.GUID,
-        AetherLiteProfile.build(transport, family, gateway, endpoint, scanMode, psiphon, country))
+        AetherLiteProfile.build(transport, family, gateway, endpoint, scanMode, psiphon, country, verifyGateway))
 }
 
 private fun classify(line: String): String? = when {
     line.contains("CERTIFICATE_VERIFY_FAILED", ignoreCase = true) ||
-        line.contains("tls pin:", ignoreCase = true) -> "Gateway certificate verification failed. Try the other trusted gateway identity; verification remains mandatory."
+        line.contains("tls pin:", ignoreCase = true) -> "Gateway certificate verification failed. Check gateway identity and TLS verification setting."
     line.contains("network is unreachable", ignoreCase = true) -> "Network unreachable. Check your active network and selected IP family."
     line.contains("timed out", ignoreCase = true) -> "The gateway or registration request timed out."
     else -> null
@@ -100,6 +104,7 @@ internal fun AetherLiteScreen(
     var country by remember { mutableStateOf("") }
     var regions by remember { mutableStateOf<List<String>>(emptyList()) }
     var autoReconnect by remember { mutableStateOf(true) }
+    var verifyGateway by remember { mutableStateOf(false) }
     var endpoint by remember { mutableStateOf<AetherEndpoint?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var identityReady by remember { mutableStateOf(false) }
@@ -116,6 +121,8 @@ internal fun AetherLiteScreen(
         try {
             val saved = withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(AetherLiteProfile.GUID) }
             if (saved != null && saved.configType == EConfigType.AETHER) {
+                // A legacy profile remains pinned until the next explicit Connect saves this new default.
+                verifyGateway = saved.aetherLiteVerifyGateway ?: false
                 transport = AetherTransport.fromString(saved.aetherTransport)
                 family = AetherIpVersion.fromString(saved.aetherIpVersion)
                 gateway = saved.aetherMasqueSni.takeIf { it in AetherLiteProfile.GATEWAYS }
@@ -155,6 +162,17 @@ internal fun AetherLiteScreen(
         notice = ""
     }
 
+    fun applyPreset(preset: AetherLiteProfile.Preset) {
+        if (!editable) return
+        transport = preset.transport
+        family = preset.family
+        gateway = preset.gateway
+        scanMode = preset.scanMode
+        psiphon = preset.psiphon
+        country = preset.country
+        resetEndpoint()
+    }
+
     fun begin(scanOnly: Boolean) {
         if (!editable) return
         notice = ""
@@ -178,15 +196,15 @@ internal fun AetherLiteScreen(
                 // Manual scan remains available without creating a second session on the same identity.
                 if (scanOnly) {
                     stage = "Scanning MASQUE gateways"
-                    val found = AetherScanner.scan(ctx, AetherLiteProfile.build(transport, family, gateway, scanMode = scanMode, psiphon = psiphon, country = country), capture)
+                    val found = AetherScanner.scan(ctx, AetherLiteProfile.build(transport, family, gateway, scanMode = scanMode, psiphon = psiphon, country = country, verifyGateway = verifyGateway), capture)
                     check(found != null) { reason.get() ?: "No validated gateway selected. Try another IP family or HTTP transport." }
                     check(AetherLiteProfile.supports(family, found.endpoint)) { "Scanner returned an unexpected address family." }
                     endpoint = found.endpoint
                 }
                 stage = "Saving profile"
-                val guid = storeLiteProfile(transport, family, gateway, endpoint, scanMode, psiphon, country, autoReconnect)
+                val guid = storeLiteProfile(transport, family, gateway, endpoint, scanMode, psiphon, country, autoReconnect, verifyGateway)
                 mainViewModel.updateSelectedGuid(guid)
-                if (scanOnly) notice = "Scan candidate found. Connect will verify and select a live gateway automatically."
+                if (scanOnly) notice = "Scan candidate found. Connect will select a live gateway using your chosen TLS policy."
                 else {
                     starting = true
                     onAction(MainAction.ToggleService)
@@ -239,7 +257,10 @@ internal fun AetherLiteScreen(
                             service.isRunning -> "VPN active · checking"
                             else -> "Disconnected"
                         }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                        Text("TLS public-key pins enforced", color = Muted, fontSize = 12.sp)
+                        Text(stringResource(if (verifyGateway) R.string.lite_gateway_verified else R.string.lite_gateway_unverified),
+                            color = if (verifyGateway) Muted else Color(0xFFFFC078), fontSize = 12.sp)
+                        if (!verifyGateway) Text(stringResource(R.string.lite_gateway_warning),
+                            color = Color(0xFFFFC078), fontSize = 11.sp)
                         if (service.isRunning) {
                             Text(service.liteHealth.ifBlank { "Waiting for first health check" },
                                 color = if (verified) Mint else Muted, fontSize = 12.sp)
@@ -270,6 +291,30 @@ internal fun AetherLiteScreen(
                         }
                     }
                 }
+                Text(stringResource(R.string.lite_presets), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AetherLiteProfile.Preset.entries.forEach { preset ->
+                            val selected = transport == preset.transport && family == preset.family &&
+                                gateway == preset.gateway && scanMode == preset.scanMode &&
+                                psiphon == preset.psiphon && country == preset.country
+                            FilterChip(
+                                selected = selected, onClick = { applyPreset(preset) }, enabled = editable,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = {
+                                    Column(Modifier.padding(vertical = 5.dp)) {
+                                        Text(stringResource(if (preset.psiphon) R.string.lite_preset_anti_sanction
+                                            else R.string.lite_preset_maximum_speed))
+                                        Text(if (preset.psiphon) "WARP + Psiphon · US · H2 · Dual · Web"
+                                            else "WARP · H2 · Dual · Web", fontSize = 11.sp)
+                                    }
+                                },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Mint, selectedLabelColor = Night),
+                            )
+                        }
+                        Text(stringResource(R.string.lite_presets_hint), color = Muted, fontSize = 11.sp)
+                    }
+                }
                 Text("Connection", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -293,6 +338,16 @@ internal fun AetherLiteScreen(
                             resetEndpoint()
                         }
                         Text(gateway, color = Muted, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.lite_gateway_verify), color = Pale, fontSize = 14.sp)
+                                Text(stringResource(R.string.lite_gateway_verify_hint), color = Muted, fontSize = 11.sp)
+                            }
+                            Switch(checked = verifyGateway, enabled = editable, onCheckedChange = {
+                                verifyGateway = it
+                                resetEndpoint()
+                            })
+                        }
                         Text("Scan mode", color = Muted, fontSize = 12.sp)
                         LiteOptions(listOf("Balanced", "Verified"), if (scanMode == AetherScanMode.BALANCED) 0 else 1, editable) {
                             scanMode = if (it == 0) AetherScanMode.BALANCED else AetherScanMode.VERIFIED
@@ -338,6 +393,14 @@ internal fun AetherLiteScreen(
                     color = Muted, fontSize = 12.sp)
                 Text("Health checks use HTTPS through the local VPN proxy. Country availability, UDP support, and leak protection still require device verification.",
                     color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                OutlinedButton(
+                    onClick = { onNavigate(MainDestination.CheckUpdate) },
+                    enabled = loaded && !busy && !starting && !service.isRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.update_check_for_update)) }
+                Text(stringResource(R.string.lite_installed_version, BuildConfig.VERSION_NAME),
+                    color = Muted, fontSize = 11.sp)
+                if (service.isRunning) Text(stringResource(R.string.lite_update_disconnect), color = Muted, fontSize = 11.sp)
                 Text("Independent, unofficial Cloudflare WARP client · Aether + Xray · Review build",
                     color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
             }

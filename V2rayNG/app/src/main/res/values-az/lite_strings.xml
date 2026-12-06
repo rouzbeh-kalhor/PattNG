@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">Şlüz sertifikatının pinlənməsi aktivdir</string>
+    <string name="lite_gateway_unverified">Şlüz sertifikatının yoxlanması deaktivdir</string>
+    <string name="lite_gateway_warning">TLS şifrələnir, lakin şlüz təsdiqlənmir. MITM qorunması təmin edilmir.</string>
+    <string name="lite_gateway_verify">Şlüz sertifikatını yoxla</string>
+    <string name="lite_gateway_verify_hint">MASQUE açıq açarını yoxla. Söndürülmüş: uyğunluq rejimi.</string>
+    <string name="lite_presets">Hazır profillər</string>
+    <string name="lite_preset_maximum_speed">Maksimum sürət</string>
+    <string name="lite_preset_anti_sanction">Sanksiya əleyhinə</string>
+    <string name="lite_presets_hint">Profillər yoxlama seçimini saxlayır və avtomatik şlüzdən istifadə edir.</string>
+    <string name="lite_installed_version">Quraşdırılmış versiya: %1$s</string>
+    <string name="lite_update_disconnect">Yeniləmədən əvvəl VPN-i ayırın.</string>
+    <string name="lite_update_no_release">Hələ imzalı Lite yeniləməsi yayımlanmayıb.</string>
+    <string name="lite_update_signer_mismatch">İmza açarı fərqlidir. Quraşdırma bloklandı.</string>
+    <string name="lite_update_download_failed">Yükləmə və ya APK yoxlaması uğursuz oldu.</string>
+    <string name="lite_update_install_error">Android quraşdırıcısı açıla bilmədi.</string>
+    <string name="lite_update_install_permission">Bu tətbiqdən quraşdırmaya icazə verin və yenidən yeniləyin.</string>
+    <string name="lite_update_downloading">Yüklənir və yoxlanır…</string>
+    <string name="lite_update_channel_note">Aether Lite sınaq kanalı. Yalnız eyni açarla imzalanmış yeni APK quraşdırılır.</string>
+</resources>

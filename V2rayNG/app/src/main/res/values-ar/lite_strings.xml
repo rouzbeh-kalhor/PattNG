@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">تثبيت شهادة البوابة مفعّل</string>
+    <string name="lite_gateway_unverified">التحقق من شهادة البوابة معطّل</string>
+    <string name="lite_gateway_warning">TLS مشفّر لكن هوية البوابة غير موثّقة. الحماية من MITM غير مضمونة.</string>
+    <string name="lite_gateway_verify">التحقق من شهادة البوابة</string>
+    <string name="lite_gateway_verify_hint">تثبيت مفتاح MASQUE العام؛ الإيقاف للتوافق.</string>
+    <string name="lite_presets">ملفات تعريف جاهزة</string>
+    <string name="lite_preset_maximum_speed">أقصى سرعة</string>
+    <string name="lite_preset_anti_sanction">مكافحة العقوبات</string>
+    <string name="lite_presets_hint">تحافظ الملفات على إعداد التحقق وتستخدم بوابات تلقائية.</string>
+    <string name="lite_installed_version">الإصدار المثبّت: %1$s</string>
+    <string name="lite_update_disconnect">افصل VPN قبل التحديث.</string>
+    <string name="lite_update_no_release">لم يُنشر تحديث Lite موقّع بعد.</string>
+    <string name="lite_update_signer_mismatch">مفتاح التوقيع مختلف. تم حظر التثبيت.</string>
+    <string name="lite_update_download_failed">فشل التنزيل أو التحقق من APK.</string>
+    <string name="lite_update_install_error">تعذّر فتح مثبّت Android.</string>
+    <string name="lite_update_install_permission">اسمح بالتثبيت من هذا التطبيق ثم اضغط التحديث مجدداً.</string>
+    <string name="lite_update_downloading">جارٍ التنزيل والتحقق…</string>
+    <string name="lite_update_channel_note">قناة Aether Lite التجريبية. تثبّت فقط ملفات APK الأحدث الموقّعة بالمفتاح نفسه.</string>
+</resources>

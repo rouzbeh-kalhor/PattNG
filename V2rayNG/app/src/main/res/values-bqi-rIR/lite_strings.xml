@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">بررسی کلید عمومی گواهی درگاه فعال است</string>
+    <string name="lite_gateway_unverified">اعتبارسنجی گواهی درگاه غیرفعال است</string>
+    <string name="lite_gateway_warning">TLS رمزنگاری دارد، اما هویت درگاه تأیید نمی‌شود؛ محافظت در برابر MITM تضمین نیست.</string>
+    <string name="lite_gateway_verify">اعتبارسنجی گواهی درگاه</string>
+    <string name="lite_gateway_verify_hint">بررسی کلید عمومی MASQUE؛ خاموش برای سازگاری.</string>
+    <string name="lite_presets">پروفایل‌های آماده</string>
+    <string name="lite_preset_maximum_speed">حداکثر سرعت</string>
+    <string name="lite_preset_anti_sanction">ضد تحریم</string>
+    <string name="lite_presets_hint">پروفایل‌ها تنظیم اعتبارسنجی شما را حفظ می‌کنند و درگاه خودکار است.</string>
+    <string name="lite_installed_version">نسخه نصب‌شده: %1$s</string>
+    <string name="lite_update_disconnect">قبل از به‌روزرسانی VPN را قطع کنید.</string>
+    <string name="lite_update_no_release">هنوز نسخه امضاشده Lite منتشر نشده است.</string>
+    <string name="lite_update_signer_mismatch">امضای نسخه جدید با برنامه نصب‌شده متفاوت است؛ نصب متوقف شد.</string>
+    <string name="lite_update_download_failed">دانلود یا بررسی APK ناموفق بود.</string>
+    <string name="lite_update_install_error">نصب‌کننده اندروید باز نشد.</string>
+    <string name="lite_update_install_permission">اجازه نصب از این برنامه را فعال کنید و دوباره به‌روزرسانی را بزنید.</string>
+    <string name="lite_update_downloading">در حال دانلود و بررسی…</string>
+    <string name="lite_update_channel_note">کانال آزمایشی Aether Lite؛ فقط APK جدیدتر با همان کلید امضا نصب می‌شود.</string>
+</resources>

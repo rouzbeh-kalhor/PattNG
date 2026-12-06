@@ -112,6 +112,8 @@ data class ProfileItem(
      * AppConfig.AETHER_MASQUE_SNI. Only a MASQUE tunnel takes it.
      */
     var aetherMasqueSni: String? = null,
+    /** Generated Aether Lite profile only. Null keeps the native authenticated default. */
+    var aetherLiteVerifyGateway: Boolean? = null,
     var aetherScanMode: String? = null,
     var aetherObfuscation: String? = null,
 

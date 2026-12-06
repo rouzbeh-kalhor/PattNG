@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">Закрепление сертификата шлюза включено</string>
+    <string name="lite_gateway_unverified">Проверка сертификата шлюза отключена</string>
+    <string name="lite_gateway_warning">TLS шифруется, но подлинность шлюза не проверяется. Защита от MITM не гарантируется.</string>
+    <string name="lite_gateway_verify">Проверять сертификат шлюза</string>
+    <string name="lite_gateway_verify_hint">Проверка открытых ключей MASQUE. Выкл. — режим совместимости.</string>
+    <string name="lite_presets">Готовые профили</string>
+    <string name="lite_preset_maximum_speed">Максимальная скорость</string>
+    <string name="lite_preset_anti_sanction">Антисанкции</string>
+    <string name="lite_presets_hint">Профили сохраняют настройку проверки и используют автоматические шлюзы.</string>
+    <string name="lite_installed_version">Установленная версия: %1$s</string>
+    <string name="lite_update_disconnect">Отключите VPN перед обновлением.</string>
+    <string name="lite_update_no_release">Подписанное обновление Lite ещё не опубликовано.</string>
+    <string name="lite_update_signer_mismatch">Ключ подписи отличается. Установка заблокирована.</string>
+    <string name="lite_update_download_failed">Не удалось скачать или проверить APK.</string>
+    <string name="lite_update_install_error">Не удалось открыть установщик Android.</string>
+    <string name="lite_update_install_permission">Разрешите установку из этого приложения и снова нажмите «Обновить».</string>
+    <string name="lite_update_downloading">Загрузка и проверка…</string>
+    <string name="lite_update_channel_note">Тестовый канал Aether Lite. Устанавливаются только новые APK с тем же ключом подписи.</string>
+</resources>

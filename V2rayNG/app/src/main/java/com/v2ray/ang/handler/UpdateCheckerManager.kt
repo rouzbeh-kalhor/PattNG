@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 
 object UpdateCheckerManager {
     suspend fun checkForUpdate(includePreRelease: Boolean = false): CheckUpdateResult = withContext(Dispatchers.IO) {
+        if (BuildConfig.APPLICATION_ID == LiteUpdateManager.PACKAGE) return@withContext LiteUpdateManager.check()
         // Upstream release APKs have a different package/signing identity.
         if (BuildConfig.APPLICATION_ID.endsWith(".review")) {
             return@withContext CheckUpdateResult(hasUpdate = false)

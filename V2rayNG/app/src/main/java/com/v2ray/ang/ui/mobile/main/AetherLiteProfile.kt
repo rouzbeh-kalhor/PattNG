@@ -14,6 +14,20 @@ internal object AetherLiteProfile {
     val GATEWAYS = listOf(ALTERNATE_GATEWAY, GATEWAY, WEB_GATEWAY)
     val countries = Locale.getISOCountries().toSet()
 
+    enum class Preset(val gateway: String, val psiphon: Boolean, val country: String) {
+        MAXIMUM_SPEED(AetherLiteProfile.WEB_GATEWAY, false, ""),
+        ANTI_SANCTION(AetherLiteProfile.WEB_GATEWAY, true, "US");
+
+        val transport = AetherTransport.HTTP2
+        val family = AetherIpVersion.DUAL
+        val scanMode = AetherScanMode.BALANCED
+
+        fun profile(verifyGateway: Boolean = false): ProfileItem = AetherLiteProfile.build(
+            transport = transport, family = family, gateway = gateway,
+            scanMode = scanMode, psiphon = psiphon, country = country, verifyGateway = verifyGateway,
+        )
+    }
+
     fun supports(family: AetherIpVersion, endpoint: AetherEndpoint): Boolean =
         when (family) {
             AetherIpVersion.V4 -> ':' !in endpoint.host
@@ -29,6 +43,7 @@ internal object AetherLiteProfile {
         scanMode: AetherScanMode = AetherScanMode.BALANCED,
         psiphon: Boolean = false,
         country: String = "",
+        verifyGateway: Boolean = false,
     ): ProfileItem {
         require(gateway in GATEWAYS)
         require(country.isEmpty() || country in countries)
@@ -41,6 +56,7 @@ internal object AetherLiteProfile {
             aetherScanMode = scanMode.type
             aetherFingerprint = AetherFingerprint.CHROME.type
             aetherMasqueSni = gateway
+            aetherLiteVerifyGateway = verifyGateway
             aetherPsiphon = if (psiphon) AetherPsiphon.CHAIN.type else AetherPsiphon.OFF.type
             aetherPsiphonMode = AetherPsiphonMode.DIRECT.type
             aetherPsiphonBundledList = true

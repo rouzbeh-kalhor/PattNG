@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">Đã bật ghim chứng chỉ cổng</string>
+    <string name="lite_gateway_unverified">Đã tắt xác minh chứng chỉ cổng</string>
+    <string name="lite_gateway_warning">TLS được mã hóa nhưng cổng không được xác thực. Không bảo đảm chống MITM.</string>
+    <string name="lite_gateway_verify">Xác minh chứng chỉ cổng</string>
+    <string name="lite_gateway_verify_hint">Kiểm tra khóa công khai MASQUE. Tắt để tương thích.</string>
+    <string name="lite_presets">Hồ sơ có sẵn</string>
+    <string name="lite_preset_maximum_speed">Tốc độ tối đa</string>
+    <string name="lite_preset_anti_sanction">Chống cấm vận</string>
+    <string name="lite_presets_hint">Hồ sơ giữ cài đặt xác minh và dùng cổng tự động.</string>
+    <string name="lite_installed_version">Phiên bản đã cài: %1$s</string>
+    <string name="lite_update_disconnect">Ngắt VPN trước khi cập nhật.</string>
+    <string name="lite_update_no_release">Chưa có bản cập nhật Lite đã ký.</string>
+    <string name="lite_update_signer_mismatch">Khóa ký khác nhau. Đã chặn cài đặt.</string>
+    <string name="lite_update_download_failed">Tải xuống hoặc xác minh APK thất bại.</string>
+    <string name="lite_update_install_error">Không mở được trình cài đặt Android.</string>
+    <string name="lite_update_install_permission">Cho phép cài đặt từ ứng dụng này rồi nhấn cập nhật lại.</string>
+    <string name="lite_update_downloading">Đang tải và xác minh…</string>
+    <string name="lite_update_channel_note">Kênh thử nghiệm Aether Lite. Chỉ cài APK mới hơn được ký bằng cùng khóa.</string>
+</resources>

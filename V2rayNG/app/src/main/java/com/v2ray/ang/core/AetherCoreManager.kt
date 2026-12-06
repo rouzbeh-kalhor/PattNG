@@ -70,6 +70,7 @@ import kotlin.concurrent.thread
 object AetherCoreManager {
 
     private const val BINARY_NAME = "libaether.so"
+    internal const val LITE_UNVERIFIED_GATEWAY = "--lite-unverified-gateway"
 
     /** The Psiphon client the core runs for a profile with Psiphon, shipped beside the core as a library. */
     private const val PSIPHON_BINARY_NAME = "libpsiphon-tunnel-core.so"
@@ -401,6 +402,11 @@ object AetherCoreManager {
                 // default named as well, so that the command shows what is sent; the HTTP host stays the core's.
                 if (protocol.overMasque) {
                     addAll(listOf("--masque-sni", settingValue(profile.aetherMasqueSni) ?: AppConfig.AETHER_MASQUE_SNI))
+                    // Only explicitly generated Lite settings opt out. Other profiles and variants retain pinning.
+                    if (AppConfig.ANG_PACKAGE == "com.rouzka.aetherlite.review" &&
+                        protocol == AetherProtocol.MASQUE && profile.aetherLiteVerifyGateway == false) {
+                        add(LITE_UNVERIFIED_GATEWAY)
+                    }
                 }
                 if (protocol.overMasque && transport == AetherTransport.HTTP2) {
                     add("--h2")
@@ -800,6 +806,8 @@ object AetherCoreManager {
             .directory(workDir)
             .redirectErrorStream(true)
         builder.environment().apply {
+            // Compatibility is an explicit CLI choice for this child, not an inherited environment setting.
+            remove("AETHER_LITE_UNVERIFIED_GATEWAY")
             put(OWNER_ENV, android.os.Process.myPid().toString())
             if (markSession) put(SESSION_ENV, "1")
             exitKey?.let { put(EXIT_ENV, it) }

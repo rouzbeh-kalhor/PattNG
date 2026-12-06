@@ -17,8 +17,8 @@ android {
         applicationId = "com.rouzka.aetherlite"
         minSdk = 29
         targetSdk = 37
-        versionCode = 765
-        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "2.4.5"
+        versionCode = 766
+        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "0.2.2-lite-review"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {

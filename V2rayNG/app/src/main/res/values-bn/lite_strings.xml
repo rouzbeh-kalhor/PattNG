@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_gateway_verified">গেটওয়ে সার্টিফিকেট পিনিং চালু</string>
+    <string name="lite_gateway_unverified">গেটওয়ে সার্টিফিকেট যাচাই বন্ধ</string>
+    <string name="lite_gateway_warning">TLS এনক্রিপ্টেড, কিন্তু গেটওয়ের পরিচয় যাচাই হয় না। MITM সুরক্ষা নিশ্চিত নয়।</string>
+    <string name="lite_gateway_verify">গেটওয়ে সার্টিফিকেট যাচাই</string>
+    <string name="lite_gateway_verify_hint">MASQUE পাবলিক কী যাচাই। বন্ধ থাকলে সামঞ্জস্য মোড।</string>
+    <string name="lite_presets">প্রস্তুত প্রোফাইল</string>
+    <string name="lite_preset_maximum_speed">সর্বোচ্চ গতি</string>
+    <string name="lite_preset_anti_sanction">নিষেধাজ্ঞা বিরোধী</string>
+    <string name="lite_presets_hint">প্রোফাইল যাচাই সেটিং রাখে এবং স্বয়ংক্রিয় গেটওয়ে ব্যবহার করে।</string>
+    <string name="lite_installed_version">ইনস্টল করা সংস্করণ: %1$s</string>
+    <string name="lite_update_disconnect">আপডেটের আগে VPN বিচ্ছিন্ন করুন।</string>
+    <string name="lite_update_no_release">স্বাক্ষরিত Lite আপডেট এখনও প্রকাশিত হয়নি।</string>
+    <string name="lite_update_signer_mismatch">স্বাক্ষর কী ভিন্ন। ইনস্টল বন্ধ করা হয়েছে।</string>
+    <string name="lite_update_download_failed">ডাউনলোড বা APK যাচাই ব্যর্থ।</string>
+    <string name="lite_update_install_error">Android ইনস্টলার খোলা যায়নি।</string>
+    <string name="lite_update_install_permission">এই অ্যাপ থেকে ইনস্টল করার অনুমতি দিয়ে আবার আপডেট চাপুন।</string>
+    <string name="lite_update_downloading">ডাউনলোড ও যাচাই চলছে…</string>
+    <string name="lite_update_channel_note">Aether Lite পরীক্ষামূলক চ্যানেল। একই কী দিয়ে স্বাক্ষরিত নতুন APK ইনস্টল হবে।</string>
+</resources>

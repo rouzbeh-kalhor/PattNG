@@ -9,7 +9,7 @@ diff --git a/aether/src/tls.rs b/aether/src/tls.rs
 @@ -311,1 +311,1 @@
 -        builder.set_verify(SslVerifyMode::NONE);
 +        builder.set_verify(SslVerifyMode::PEER);
-@@ -943,12 +943,1 @@
+@@ -943,12 +943,12 @@
 -/// Install TLS verification on an `SslContextBuilder`.
 -///
 -fn verify_enabled() -> bool {
@@ -22,8 +22,19 @@ diff --git a/aether/src/tls.rs b/aether/src/tls.rs
 -fn team_run() -> bool {
 -    std::env::var("AETHER_TEAM").is_ok_and(|team| !team.trim().is_empty())
 -}
-+// MASQUE verification is mandatory; environment settings cannot disable it.
-@@ -970,8 +959,1 @@
++// Only an explicit Lite compatibility flag can omit MASQUE gateway authentication.
++fn gateway_verification_required(compatibility: bool, team: bool, explicitly_pinned: bool) -> bool {
++    !compatibility || team || explicitly_pinned
++}
++
++fn verify_gateway() -> bool {
++    let compatibility = std::env::var("AETHER_LITE_UNVERIFIED_GATEWAY").as_deref() == Ok("1");
++    let team = std::env::var("AETHER_TEAM").is_ok_and(|value| !value.trim().is_empty());
++    let explicitly_pinned = std::env::var("AETHER_TLS_VERIFY").is_ok_and(|value|
++        matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
++    gateway_verification_required(compatibility, team, explicitly_pinned)
++}
+@@ -970,8 +970,9 @@
 -    if !verify_enabled() {
 -        builder.set_verify(SslVerifyMode::NONE);
 -        announce_once(
@@ -32,8 +43,16 @@ diff --git a/aether/src/tls.rs b/aether/src/tls.rs
 -        );
 -        return Ok(());
 -    }
-+    // Do not allow an unverified gateway even when the caller provides no pins.
-@@ -992,2 +974,6 @@
++    // This is restricted to the MASQUE gateway. API/DoH HTTPS verification is separate.
++    if pin_endpoint && !expected_pins.is_empty() && !verify_gateway() {
++        builder.set_verify(SslVerifyMode::NONE);
++        static COMPATIBILITY_WARNING: std::sync::OnceLock<()> = std::sync::OnceLock::new();
++        if COMPATIBILITY_WARNING.set(()).is_ok() {
++            log::warn!("MASQUE gateway certificate verification disabled by Lite compatibility setting; TLS encryption remains but server identity is not authenticated");
++        }
++        return Ok(());
++    }
+@@ -992,2 +993,6 @@
 -            } else {
 -                Err(SslVerifyError::Invalid(
 +            } else {
@@ -42,13 +61,13 @@ diff --git a/aether/src/tls.rs b/aether/src/tls.rs
 +                    log::warn!("tls pin: peer public key does not match configured MASQUE pins");
 +                }
 +                Err(SslVerifyError::Invalid(
-@@ -1003,4 +989,1 @@
+@@ -1003,4 +1008,1 @@
 -        builder.set_verify(SslVerifyMode::NONE);
 -        announce_once(
 -            "tls verification: none (--tls-verify set but no pins configured)".to_string(),
 -        );
 +        return Err(AetherError::Tls("MASQUE requires configured server certificate pins".into()));
-@@ -1451,27 +1434,7 @@
+@@ -1451,27 +1453,15 @@
 -    #[test]
 -    fn a_zero_trust_run_verifies_the_gateway_unless_told_otherwise() {
 -        static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -82,6 +101,14 @@ diff --git a/aether/src/tls.rs b/aether/src/tls.rs
 +        assert!(install_verification(&mut builder, true, &[]).is_err());
 +        assert!(install_verification(&mut builder, false, consts::MASQUE_PINS).is_err());
 +        assert!(install_verification(&mut builder, true, consts::MASQUE_PINS).is_ok());
++    }
++
++    #[test]
++    fn lite_compatibility_is_explicit_and_never_overrides_team_or_pins() {
++        assert!(gateway_verification_required(false, false, false));
++        assert!(!gateway_verification_required(true, false, false));
++        assert!(gateway_verification_required(true, true, false));
++        assert!(gateway_verification_required(true, false, true));
 +    }
 diff --git a/aether/src/https.rs b/aether/src/https.rs
 --- a/aether/src/https.rs
@@ -123,12 +150,12 @@ diff --git a/aether/src/masque_h2.rs b/aether/src/masque_h2.rs
 +++ b/aether/src/masque_h2.rs
 @@ -180,1 +180,1 @@
 -    // pin_endpoint=false: SslVerifyMode::NONE (default, required for Cloudflare MASQUE edges)
-+    // Missing or disabled pins cause an error; do not connect without verification.
++    // Lite compatibility can explicitly omit gateway authentication; pins otherwise required.
 @@ -189,2 +189,2 @@
 -    // TLS server-certificate verification is unconditionally disabled
 -    // (see tls::install_verification), so the hostname check is skipped too.
-+    // The pinned public key authenticates the gateway independently of SNI.
-+    // install_verification rejects absent pins before we get here.
++    // Pinned mode authenticates the gateway independently of SNI; Lite compatibility
++    // explicitly omits peer authentication. TLS encryption is unchanged.
 diff --git a/aether/src/cli.rs b/aether/src/cli.rs
 --- a/aether/src/cli.rs
 +++ b/aether/src/cli.rs
@@ -136,17 +163,21 @@ diff --git a/aether/src/cli.rs b/aether/src/cli.rs
 -  fingerprint as BoringSSL writes it, with what these change; certificates go
 -  unchecked, but for the MASQUE gateway's with --team or --tls-verify
 +  fingerprint as BoringSSL writes it; HTTPS authenticates the HTTP authority,
-+  and MASQUE requires the configured gateway public-key pins.
-@@ -151,3 +151,3 @@
++  and MASQUE authenticates configured gateway pins unless Lite compatibility is selected.
+@@ -151,3 +151,4 @@
 -  --tls-verify             hold the certificate of the MASQUE gateway to the
 -                           pins aether carries (on by default with --team;
 -                           AETHER_TLS_VERIFY=0 turns it off)
-+  --tls-verify             retained for compatibility; gateway certificate
-+                           pinning is mandatory in this hardened build and
-+                           cannot be disabled by an environment variable.
-@@ -463,1 +463,1 @@
++  --tls-verify             require gateway public-key pinning (native default).
++  --lite-unverified-gateway  explicitly omit MASQUE gateway certificate verification
++                           in Lite compatibility mode; not safe against MITM.
++                           Team and explicit --tls-verify still require pins.
+@@ -463,1 +464,1 @@
 -  AETHER_TLS_VERIFY                --tls-verify (on by default with --team)
-+  AETHER_TLS_VERIFY                legacy option; gateway verification is mandatory
++  AETHER_TLS_VERIFY                explicit gateway pinning
+@@ -730,1 +731,2 @@
+             "--tls-verify" => set("AETHER_TLS_VERIFY", "1"),
++            "--lite-unverified-gateway" => set("AETHER_LITE_UNVERIFIED_GATEWAY", "1"),
 diff --git a/aether/src/lib.rs b/aether/src/lib.rs
 --- a/aether/src/lib.rs
 +++ b/aether/src/lib.rs

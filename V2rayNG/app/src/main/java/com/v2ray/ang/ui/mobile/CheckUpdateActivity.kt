@@ -1,6 +1,9 @@
 package com.v2ray.ang.ui.mobile
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,11 +18,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
@@ -31,6 +37,9 @@ import com.v2ray.ang.ui.mobile.compose.VersionInfoBlock
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.CheckUpdateViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CheckUpdateActivity : BaseComponentActivity() {
 
@@ -55,11 +64,27 @@ fun CheckUpdateScreen(
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val checkPreRelease by viewModel.checkPreRelease.collectAsStateWithLifecycle()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val updateResult by viewModel.updateResult.collectAsStateWithLifecycle()
+    val pendingInstall by viewModel.pendingInstall.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingInstall) {
+        val uri = pendingInstall ?: return@LaunchedEffect
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        } catch (_: Exception) {
+            viewModel.toastError(R.string.lite_update_install_error)
+        } finally {
+            viewModel.clearPendingInstall()
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -77,7 +102,7 @@ fun CheckUpdateScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            SettingsSwitchItem(
+            if (!viewModel.isLite) SettingsSwitchItem(
                 icon = painterResource(R.drawable.ic_source_code_24dp),
                 title = stringResource(R.string.update_check_pre_release),
                 checked = checkPreRelease,
@@ -89,6 +114,7 @@ fun CheckUpdateScreen(
                 onClick = { viewModel.checkForUpdates() }
             )
             VersionInfoBlock(versionText = viewModel.versionText)
+            if (viewModel.isLite) Text(stringResource(R.string.lite_update_channel_note), modifier = Modifier.padding(16.dp))
             NavigationBarsSpacer()
         }
     }
@@ -109,11 +135,26 @@ fun CheckUpdateScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.dismissUpdateDialog()
-                    result.downloadUrl?.let { Utils.openUri(context, it) }
+                TextButton(enabled = !isLoading, onClick = {
+                    val url = result.downloadUrl ?: return@TextButton
+                    if (!viewModel.isLite) {
+                        viewModel.dismissUpdateDialog()
+                        Utils.openUri(context, url)
+                    } else scope.launch {
+                        try {
+                            if (withContext(Dispatchers.IO) { context.packageManager.canRequestPackageInstalls() }) {
+                                viewModel.downloadLiteUpdate(url)
+                            } else {
+                                viewModel.toast(R.string.lite_update_install_permission)
+                                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:${context.packageName}")))
+                            }
+                        } catch (_: Exception) {
+                            viewModel.toastError(R.string.lite_update_install_error)
+                        }
+                    }
                 }) {
-                    Text(stringResource(R.string.update_now))
+                    Text(stringResource(if (isLoading && viewModel.isLite) R.string.lite_update_downloading else R.string.update_now))
                 }
             },
             dismissButton = {
