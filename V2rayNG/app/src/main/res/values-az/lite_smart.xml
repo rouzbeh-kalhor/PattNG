@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_smart_connect">Ağıllı bağlantı</string>
+    <string name="lite_smart_hint">Sertifikatı təsdiqlənmiş H2 · az resurs · avtomatik bərpa</string>
+</resources>

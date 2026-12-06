@@ -21,7 +21,7 @@ class AetherLiteProfileTest {
         assertNull(profile.aetherCommand)
     }
 
-    @Test fun defaultMatchesDeviceSelection() {
+    @Test fun manualBuilderDefaultsRemainCompatible() {
         val p = AetherLiteProfile.build()
         assertEquals("h2", p.aetherTransport)
         assertEquals("both", p.aetherIpVersion)
@@ -96,6 +96,19 @@ class AetherLiteProfileTest {
             assertTrue(flag in com.v2ray.ang.core.AetherCoreManager.buildArguments(compatible, 10819, scan))
             assertFalse(flag in com.v2ray.ang.core.AetherCoreManager.buildArguments(pinned, 10819, scan))
             assertFalse(flag in com.v2ray.ang.core.AetherCoreManager.buildArguments(legacy, 10819, scan))
+        }
+    }
+
+    @Test fun smartPresetRequiresPinnedGeneratedBaseline() {
+        val smart = AetherLiteProfile.build(family = AetherIpVersion.V4, verifyGateway = true, smartConnect = true)
+        assertEquals(true, smart.aetherLiteSmartConnect)
+        assertEquals(true, smart.aetherLiteVerifyGateway)
+        assertEquals("v4", smart.aetherIpVersion)
+        assertThrows(IllegalArgumentException::class.java) {
+            AetherLiteProfile.build(family = AetherIpVersion.V4, smartConnect = true)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AetherLiteProfile.build(verifyGateway = true, smartConnect = true)
         }
     }
 

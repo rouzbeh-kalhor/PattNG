@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_smart_connect">Smart Connect</string>
+    <string name="lite_smart_hint">Pinned H2 · low resource · automatic recovery profiles</string>
+</resources>

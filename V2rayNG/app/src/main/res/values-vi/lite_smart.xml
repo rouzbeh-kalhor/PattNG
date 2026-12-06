@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lite_smart_connect">Kết nối thông minh</string>
+    <string name="lite_smart_hint">H2 xác thực chứng chỉ · ít tài nguyên · tự động khôi phục</string>
+</resources>

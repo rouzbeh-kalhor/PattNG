@@ -95,7 +95,7 @@ jobs:
 
       - name: Build review APK
         working-directory: V2rayNG
-        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.2.2-lite-review --stacktrace
+        run: ./gradlew --no-daemon :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a -PpattngVersion=0.3.0-lite-review --stacktrace
 
       - name: Verify artifact completeness and record provenance
         run: |

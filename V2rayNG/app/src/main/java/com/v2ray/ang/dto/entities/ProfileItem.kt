@@ -184,6 +184,8 @@ data class ProfileItem(
 
     /** The command line of this profile's core, written by hand in place of the one built from the settings; null follows the settings. */
     var aetherCommand: String? = null,
+    /** Explicitly selected, pinned Aether Lite Smart Connect preset; null preserves existing profiles. */
+    var aetherLiteSmartConnect: Boolean? = null,
 ) {
 
     companion object {

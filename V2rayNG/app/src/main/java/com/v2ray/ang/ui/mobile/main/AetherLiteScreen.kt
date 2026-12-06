@@ -54,7 +54,7 @@ private val Pale = Color(0xFFE5F0F7)
 private suspend fun storeLiteProfile(
     transport: AetherTransport, family: AetherIpVersion, gateway: String, endpoint: AetherEndpoint?,
     scanMode: AetherScanMode, psiphon: Boolean, country: String, autoReconnect: Boolean,
-    verifyGateway: Boolean,
+    verifyGateway: Boolean, smartConnect: Boolean,
 ) = withContext(Dispatchers.IO) {
     // This is the independently installed Lite package, never the original PattNG storage.
     check(MmkvManager.encodeSettings(AppConfig.PREF_MODE, AppConfig.VPN))
@@ -75,7 +75,7 @@ private suspend fun storeLiteProfile(
             port = "0-65535", outboundTag = AppConfig.TAG_PROXY),
     )))
     MmkvManager.encodeServerConfig(AetherLiteProfile.GUID,
-        AetherLiteProfile.build(transport, family, gateway, endpoint, scanMode, psiphon, country, verifyGateway))
+        AetherLiteProfile.build(transport, family, gateway, endpoint, scanMode, psiphon, country, verifyGateway, smartConnect))
 }
 
 private fun classify(line: String): String? = when {
@@ -97,14 +97,15 @@ internal fun AetherLiteScreen(
     val service by mainViewModel.uiState.collectAsStateWithLifecycle()
     val editor = remember(ctx) { AetherEditorRepository(ctx) }
     var transport by remember { mutableStateOf(AetherTransport.HTTP2) }
-    var family by remember { mutableStateOf(AetherIpVersion.DUAL) }
+    var family by remember { mutableStateOf(AetherIpVersion.V4) }
     var gateway by remember { mutableStateOf(AetherLiteProfile.ALTERNATE_GATEWAY) }
     var scanMode by remember { mutableStateOf(AetherScanMode.BALANCED) }
     var psiphon by remember { mutableStateOf(false) }
     var country by remember { mutableStateOf("") }
     var regions by remember { mutableStateOf<List<String>>(emptyList()) }
     var autoReconnect by remember { mutableStateOf(true) }
-    var verifyGateway by remember { mutableStateOf(false) }
+    var verifyGateway by remember { mutableStateOf(true) }
+    var smartConnect by remember { mutableStateOf(true) }
     var endpoint by remember { mutableStateOf<AetherEndpoint?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var identityReady by remember { mutableStateOf(false) }
@@ -121,8 +122,9 @@ internal fun AetherLiteScreen(
         try {
             val saved = withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(AetherLiteProfile.GUID) }
             if (saved != null && saved.configType == EConfigType.AETHER) {
-                // A legacy profile remains pinned until the next explicit Connect saves this new default.
-                verifyGateway = saved.aetherLiteVerifyGateway ?: false
+                // Preserve an explicit compatibility choice; unmarked legacy profiles stay manual.
+                verifyGateway = saved.aetherLiteVerifyGateway ?: true
+                smartConnect = saved.aetherLiteSmartConnect == true && verifyGateway
                 transport = AetherTransport.fromString(saved.aetherTransport)
                 family = AetherIpVersion.fromString(saved.aetherIpVersion)
                 gateway = saved.aetherMasqueSni.takeIf { it in AetherLiteProfile.GATEWAYS }
@@ -158,8 +160,23 @@ internal fun AetherLiteScreen(
     }
 
     fun resetEndpoint() {
+        smartConnect = false
         endpoint = null
         notice = ""
+    }
+
+    fun applySmartPreset() {
+        if (!editable) return
+        transport = AetherTransport.HTTP2
+        family = AetherIpVersion.V4
+        gateway = AetherLiteProfile.ALTERNATE_GATEWAY
+        scanMode = AetherScanMode.BALANCED
+        psiphon = false
+        country = ""
+        autoReconnect = true
+        verifyGateway = true
+        resetEndpoint()
+        smartConnect = true
     }
 
     fun applyPreset(preset: AetherLiteProfile.Preset) {
@@ -202,7 +219,7 @@ internal fun AetherLiteScreen(
                     endpoint = found.endpoint
                 }
                 stage = "Saving profile"
-                val guid = storeLiteProfile(transport, family, gateway, endpoint, scanMode, psiphon, country, autoReconnect, verifyGateway)
+                val guid = storeLiteProfile(transport, family, gateway, endpoint, scanMode, psiphon, country, autoReconnect, verifyGateway, smartConnect)
                 mainViewModel.updateSelectedGuid(guid)
                 if (scanOnly) notice = "Scan candidate found. Connect will select a live gateway using your chosen TLS policy."
                 else {
@@ -294,8 +311,17 @@ internal fun AetherLiteScreen(
                 Text(stringResource(R.string.lite_presets), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = smartConnect, onClick = { applySmartPreset() }, enabled = editable,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Column(Modifier.padding(vertical = 5.dp)) {
+                                Text(stringResource(R.string.lite_smart_connect))
+                                Text(stringResource(R.string.lite_smart_hint), fontSize = 11.sp)
+                            } },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Mint, selectedLabelColor = Night),
+                        )
                         AetherLiteProfile.Preset.entries.forEach { preset ->
-                            val selected = transport == preset.transport && family == preset.family &&
+                            val selected = !smartConnect && transport == preset.transport && family == preset.family &&
                                 gateway == preset.gateway && scanMode == preset.scanMode &&
                                 psiphon == preset.psiphon && country == preset.country
                             FilterChip(
@@ -378,7 +404,7 @@ internal fun AetherLiteScreen(
                         Text("Endpoint", color = Muted, fontSize = 12.sp)
                         Text("Automatic · native scan and recovery", color = Pale, fontSize = 15.sp)
                         endpoint?.let { Text("Last manual scan candidate: " + it.toString(), color = Muted, fontSize = 12.sp) }
-                        OutlinedButton(onClick = { begin(true) }, enabled = editable,
+                        OutlinedButton(onClick = { begin(true) }, enabled = editable && !smartConnect,
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Text("Scan endpoints")
                         }

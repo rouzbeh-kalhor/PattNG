@@ -65,6 +65,7 @@ object CoreServiceManager {
 
     /** The Aether core the running configuration depends on, null when it has no Aether outbound. */
     private var currentAether: AetherCore? = null
+    @Volatile private var currentLiteSmart: LiteSmartProfile? = null
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
 
@@ -195,6 +196,7 @@ object CoreServiceManager {
         vpnInterface: ParcelFileDescriptor?,
         isReload: Boolean = false,
         goesOn: () -> Boolean = { true },
+        preferredSmart: LiteSmartProfile? = null,
     ): Boolean {
         val guid = MmkvManager.getSelectServer() ?: error("No server selected")
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
@@ -239,10 +241,20 @@ object CoreServiceManager {
         // configuration that asks for it with aetherCommand. It listens on the port its arguments name.
         // Also cover an existing v0.2 profile launched by Android Always-on VPN before
         // the new UI has saved it. Only remove the old automatically chosen peer.
+        val smartRequested = isLite(service) && guid == AppConfig.LITE_PROFILE_GUID && config.aetherLiteSmartConnect == true
+        val smartProfile = if (smartRequested) preferredSmart ?: LiteSmartProfile.A11 else null
+        if (smartRequested && (result.aetherCore == null || config.configType != EConfigType.AETHER ||
+                !config.aetherCommand.isNullOrBlank() || config.aetherLiteVerifyGateway != true)) {
+            throw StartFailure(service.getString(R.string.pattng_security_config_refused))
+        }
         val aether = result.aetherCore?.let { core ->
             if (isLite(service) && guid == AppConfig.LITE_PROFILE_GUID &&
                 config.configType == EConfigType.AETHER && config.aetherCommand.isNullOrBlank()) {
-                core.copy(arguments = LiteEndpointPolicy.automaticArguments(core.arguments))
+                val args = LiteEndpointPolicy.automaticArguments(core.arguments)
+                if (smartProfile != null && !LiteSmartPolicy.supports(args)) {
+                    throw StartFailure(service.getString(R.string.pattng_security_config_refused))
+                }
+                core.copy(arguments = if (smartProfile == null) args else LiteSmartPolicy.arguments(args, smartProfile))
             } else core
         }
         if (aether != null) {
@@ -266,7 +278,7 @@ object CoreServiceManager {
         }
 
         try {
-            launchNativeCore(service, guid, config, aether, result.content, vpnInterface, isReload)
+            launchNativeCore(service, guid, config, aether, result.content, vpnInterface, isReload, smartProfile)
         } catch (e: Exception) {
             // Setup failed after this attempt spawned the Aether process; release it with the rest.
             AetherCoreManager.stop()
@@ -337,9 +349,12 @@ object CoreServiceManager {
         content: String,
         vpnInterface: ParcelFileDescriptor?,
         isReload: Boolean,
+        smartProfile: LiteSmartProfile?,
     ) {
         currentConfig = config
         currentAether = aether
+        currentLiteSmart = smartProfile
+        if (smartProfile != null) LogUtil.i(AppConfig.TAG, "LiteSmart: selected " + smartProfile.name)
         var tunFd = vpnInterface?.fd ?: 0
         val dialerMode = BrowserDialerMode.from(config.browserDialerMode)
         val dialerAddr = if (dialerMode != null) {
@@ -469,6 +484,7 @@ object CoreServiceManager {
     fun stopCoreLoop(): Boolean {
         liteHealthJob?.cancel()
         liteHealthJob = null
+        currentLiteSmart = null
         liteHealthReport = ""
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
@@ -577,7 +593,7 @@ object CoreServiceManager {
                                     policy.claimed(now)
                                     publishLiteHealth(service, "Recovering tunnel")
                                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_CONNECTING, "Recovering tunnel")
-                                    reloadCore(monitor)
+                                    reloadCore(monitor, advanceSmart = true)
                                 }
                             }
                         }
@@ -625,7 +641,7 @@ object CoreServiceManager {
      *
      * @return True if the core is running again.
      */
-    private fun reloadCore(askedBy: NetworkMonitor): Boolean {
+    private fun reloadCore(askedBy: NetworkMonitor, advanceSmart: Boolean = false): Boolean {
         val service = getService() ?: run {
             isReloading = false
             return false
@@ -633,12 +649,14 @@ object CoreServiceManager {
 
         try {
             val tunFd = currentVpnInterface
+            // Use the existing reload gate. Only a watchdog-claimed recovery rotates the profile.
+            val preferredSmart = currentLiteSmart?.let { if (advanceSmart) it.next() else it }
 
             connectionTestScope.coroutineContext.cancelChildren()
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
 
             coreController.stopLoop()
-            if (launchCore(service, tunFd, isReload = true, goesOn = { ReloadOutcome.goesOn(askedBy = askedBy, current = networkMonitor) })) {
+            if (launchCore(service, tunFd, isReload = true, goesOn = { ReloadOutcome.goesOn(askedBy = askedBy, current = networkMonitor) }, preferredSmart = preferredSmart)) {
                 LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
             } else {
                 LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload given up, the service was stopped while the configuration was built or the Aether ports were checked")

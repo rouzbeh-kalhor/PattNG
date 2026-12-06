@@ -44,10 +44,14 @@ internal object AetherLiteProfile {
         psiphon: Boolean = false,
         country: String = "",
         verifyGateway: Boolean = false,
+        smartConnect: Boolean = false,
     ): ProfileItem {
         require(gateway in GATEWAYS)
         require(country.isEmpty() || country in countries)
         require(endpoint == null || supports(family, endpoint))
+        require(!smartConnect || (verifyGateway && transport == AetherTransport.HTTP2 &&
+            family == AetherIpVersion.V4 && gateway == ALTERNATE_GATEWAY &&
+            scanMode == AetherScanMode.BALANCED && !psiphon && country.isEmpty()))
         return ProfileItem.create(EConfigType.AETHER).apply {
             remarks = "Aether Lite"
             aetherProtocol = AetherProtocol.MASQUE.type
@@ -57,6 +61,7 @@ internal object AetherLiteProfile {
             aetherFingerprint = AetherFingerprint.CHROME.type
             aetherMasqueSni = gateway
             aetherLiteVerifyGateway = verifyGateway
+            aetherLiteSmartConnect = smartConnect
             aetherPsiphon = if (psiphon) AetherPsiphon.CHAIN.type else AetherPsiphon.OFF.type
             aetherPsiphonMode = AetherPsiphonMode.DIRECT.type
             aetherPsiphonBundledList = true
