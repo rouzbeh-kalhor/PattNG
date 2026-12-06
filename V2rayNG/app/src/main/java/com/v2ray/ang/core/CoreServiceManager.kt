@@ -254,7 +254,10 @@ object CoreServiceManager {
                 if (smartProfile != null && !LiteSmartPolicy.supports(args)) {
                     throw StartFailure(service.getString(R.string.pattng_security_config_refused))
                 }
-                core.copy(arguments = if (smartProfile == null) args else LiteSmartPolicy.arguments(args, smartProfile))
+                val selected = if (smartProfile == null) args else LiteSmartPolicy.arguments(args, smartProfile)
+                val fresh = AetherCoreManager.withInfoLines(LiteEndpointPolicy.freshScanArguments(selected))
+                LogUtil.i(AppConfig.TAG, "LiteEndpoint: fresh native scan; no forced peer or cached startup, guid=$guid")
+                core.copy(arguments = fresh)
             } else core
         }
         if (aether != null) {
@@ -576,8 +579,9 @@ object CoreServiceManager {
             while (isActive && networkMonitor === monitor) {
                 if (isRunning() && !isReloading) {
                     val dead = !AetherCoreManager.isRunning
+                    val chained = currentConfig?.aetherPsiphon == "chain"
                     val warming = isAetherWarmingUp() &&
-                        SystemClock.elapsedRealtime() - liteWarmUpStarted < 90_000
+                        SystemClock.elapsedRealtime() - liteWarmUpStarted < LiteEndpointPolicy.warmUpMs(chained)
                     if (dead || !warming) {
                         val latency = if (dead) -1L else liteProbe()
                         ensureActive()

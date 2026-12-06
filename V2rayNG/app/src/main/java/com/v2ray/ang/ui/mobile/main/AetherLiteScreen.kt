@@ -29,7 +29,6 @@ import com.v2ray.ang.core.AetherKeys
 import com.v2ray.ang.core.AetherKeysSettings
 import com.v2ray.ang.core.AetherScanner
 import com.v2ray.ang.dto.AetherEndpoint
-import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.enums.*
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.security.ConnectionSecurity
@@ -70,10 +69,7 @@ private suspend fun storeLiteProfile(
     check(MmkvManager.encodeSettings(ConnectionSecurity.PREF_STRICT, false))
     check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_AUTO_RECONNECT, autoReconnect))
     check(MmkvManager.encodeSettings(AppConfig.PREF_LITE_LAST_SCAN, endpoint?.toString()))
-    check(MmkvManager.encodeRoutingRulesets(mutableListOf(
-        RulesetItem(id = "lite-global", remarks = "All traffic through MASQUE",
-            port = "0-65535", outboundTag = AppConfig.TAG_PROXY),
-    )))
+    check(MmkvManager.encodeRoutingRulesets(AetherLiteProfile.routingRules(psiphon)))
     MmkvManager.encodeServerConfig(AetherLiteProfile.GUID,
         AetherLiteProfile.build(transport, family, gateway, endpoint, scanMode, psiphon, country, verifyGateway, smartConnect))
 }
@@ -187,6 +183,8 @@ internal fun AetherLiteScreen(
         scanMode = preset.scanMode
         psiphon = preset.psiphon
         country = preset.country
+        verifyGateway = true
+        autoReconnect = true
         resetEndpoint()
     }
 
@@ -209,7 +207,7 @@ internal fun AetherLiteScreen(
                     identityReady = registered?.all { it.identity != null } == true && registered.isNotEmpty()
                     check(identityReady) { reason.get() ?: "WARP registration failed." }
                 }
-                // Connect lets the service's single native session scan or verify its cache.
+                // Connect lets the service's single native session perform a fresh scan.
                 // Manual scan remains available without creating a second session on the same identity.
                 if (scanOnly) {
                     stage = "Scanning MASQUE gateways"
@@ -404,7 +402,7 @@ internal fun AetherLiteScreen(
                         Text("Endpoint", color = Muted, fontSize = 12.sp)
                         Text("Automatic · native scan and recovery", color = Pale, fontSize = 15.sp)
                         endpoint?.let { Text("Last manual scan candidate: " + it.toString(), color = Muted, fontSize = 12.sp) }
-                        OutlinedButton(onClick = { begin(true) }, enabled = editable && !smartConnect,
+                        OutlinedButton(onClick = { begin(true) }, enabled = editable,
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Text("Scan endpoints")
                         }

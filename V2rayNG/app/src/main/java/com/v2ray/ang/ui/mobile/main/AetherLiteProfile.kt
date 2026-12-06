@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.mobile.main
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.AetherEndpoint
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.enums.*
 import java.util.Locale
 
@@ -22,10 +23,18 @@ internal object AetherLiteProfile {
         val family = AetherIpVersion.DUAL
         val scanMode = AetherScanMode.BALANCED
 
-        fun profile(verifyGateway: Boolean = false): ProfileItem = AetherLiteProfile.build(
+        fun profile(verifyGateway: Boolean = true): ProfileItem = AetherLiteProfile.build(
             transport = transport, family = family, gateway = gateway,
             scanMode = scanMode, psiphon = psiphon, country = country, verifyGateway = verifyGateway,
         )
+    }
+
+    /** Match the reference chain's QUIC policy without copying its direct Internet bypasses. */
+    fun routingRules(psiphon: Boolean): MutableList<RulesetItem> = mutableListOf<RulesetItem>().apply {
+        if (psiphon) add(RulesetItem(id = "lite-chain-quic-block", remarks = "Block UDP/443 in Psiphon chain",
+            port = "443", network = "udp", outboundTag = AppConfig.TAG_BLOCKED))
+        add(RulesetItem(id = "lite-global", remarks = "All traffic through MASQUE",
+            port = "0-65535", outboundTag = AppConfig.TAG_PROXY))
     }
 
     fun supports(family: AetherIpVersion, endpoint: AetherEndpoint): Boolean =

@@ -808,6 +808,12 @@ object AetherCoreManager {
         builder.environment().apply {
             // Compatibility is an explicit CLI choice for this child, not an inherited environment setting.
             remove("AETHER_LITE_UNVERIFIED_GATEWAY")
+            // Retry early Psiphon startup failures inside the owned Lite session, not by opening
+            // another WARP identity or exposing the outer listener as the user-facing exit.
+            remove("AETHER_LITE_CHAIN_RETRY")
+            if (markSession && context.packageName == "com.rouzka.aetherlite.review" && "--psiphon" in arguments) {
+                put("AETHER_LITE_CHAIN_RETRY", "1")
+            }
             put(OWNER_ENV, android.os.Process.myPid().toString())
             if (markSession) put(SESSION_ENV, "1")
             exitKey?.let { put(EXIT_ENV, it) }

@@ -190,3 +190,64 @@ diff --git a/aether/src/lib.rs b/aether/src/lib.rs
 +                    (peer.is_ipv4() && family.want_v4()) || (peer.is_ipv6() && family.want_v6())
 +                });
 +            }
+diff --git a/aether/src/psiphon.rs b/aether/src/psiphon.rs
+--- a/aether/src/psiphon.rs
++++ b/aether/src/psiphon.rs
+@@ -828,5 +828,12 @@
+-            Ok(Ok(None)) => {
+-                return Err(AetherError::Other(
+-                    "psiphon stopped before it was ready".into(),
+-                ))
+-            }
++            Ok(Ok(None)) => {
++                // A missing ready notice alone cannot distinguish a client exit from a carrier outage.
++                // Report only the exit status, not configuration, server lists, or keys.
++                if let Ok(Some(status)) = child.try_wait() {
++                    log::warn!("[-] psiphon notice stream ended before readiness: {status}");
++                } else {
++                    log::warn!("[-] psiphon notice stream ended before readiness; exit status unavailable");
++                }
++                return Err(AetherError::Other(
++                    "psiphon stopped before it was ready".into(),
++                ))
++            }
+@@ -953,11 +960,28 @@
+-    wait_for_proxy(through).await;
+-    log::info!("[*] starting psiphon through the tunnel at {through}");
+-
+-    let running = start(
+-        &state,
+-        BEHIND_HELD,
+-        http.as_ref().map(|_| BEHIND_HELD),
+-        Some(format!("socks5://{through}")),
+-        Placement::BehindHeld,
+-    )
+-    .await?;
++    // Keep the MASQUE session alive on an early child failure so its own gateway
++    // strike tracker and rescan can run. Never relay through the carrier directly.
++    // Normal upstream clients keep the original single-attempt behavior.
++    let max_attempts = if std::env::var("AETHER_LITE_CHAIN_RETRY").as_deref() == Ok("1") {
++        3
++    } else {
++        1
++    };
++    let mut attempt = 0;
++    let running = loop {
++        wait_for_proxy(through).await;
++        attempt += 1;
++        log::info!("[*] starting psiphon through the tunnel at {through} (attempt {attempt}/{max_attempts})");
++        match start(
++            &state,
++            BEHIND_HELD,
++            http.as_ref().map(|_| BEHIND_HELD),
++            Some(format!("socks5://{through}")),
++            Placement::BehindHeld,
++        ).await {
++            Ok(running) => break running,
++            Err(_) if attempt < max_attempts => {
++                log::warn!("[-] psiphon startup failed; keeping carrier alive and retrying");
++                tokio::time::sleep(Duration::from_secs(10)).await;
++            }
++            Err(error) => return Err(error),
++        }
++    };

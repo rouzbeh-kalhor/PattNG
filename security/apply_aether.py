@@ -18,6 +18,7 @@ BLOBS = {
     "aether/src/masque_h2.rs": "31db87f67d8b66b763fc505bec32934bcfa8ab41",
     "aether/src/cli.rs": "2349ed31b56df9546f22e27cfead18323f18ba06",
     "aether/src/lib.rs": "898e17c61230ab13ab5463e4e5199094c9ab7dda",
+    "aether/src/psiphon.rs": "313d4ce7694f0fb80ac7158e97dd94afc03b0a69",
 }
 
 class PatchError(RuntimeError):

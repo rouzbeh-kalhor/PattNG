@@ -76,7 +76,7 @@ class AetherLiteProfileTest {
             assertNull(profile.serverPort)
             assertNull(profile.aetherCommand)
         }
-        assertEquals(false, speed.aetherLiteVerifyGateway)
+        assertEquals(true, speed.aetherLiteVerifyGateway)
         assertEquals(true, access.aetherLiteVerifyGateway)
         assertEquals("off", speed.aetherPsiphon)
         assertNull(speed.aetherExitLoc)
@@ -85,6 +85,17 @@ class AetherLiteProfileTest {
         assertEquals("US", access.aetherPsiphonRegion)
         assertEquals(true, access.aetherPsiphonBundledList)
         assertNull(access.aetherExitLoc)
+    }
+
+    @Test fun referenceChainBlocksQuicButDoesNotBypassTheTunnel() {
+        val rules = AetherLiteProfile.routingRules(true)
+        assertEquals(2, rules.size)
+        assertEquals("udp", rules[0].network)
+        assertEquals("443", rules[0].port)
+        assertEquals(com.v2ray.ang.AppConfig.TAG_BLOCKED, rules[0].outboundTag)
+        assertEquals(com.v2ray.ang.AppConfig.TAG_PROXY, rules[1].outboundTag)
+        assertEquals("0-65535", rules[1].port)
+        assertEquals(listOf(rules[1]), AetherLiteProfile.routingRules(false))
     }
 
     @Test fun gatewayVerificationPropagatesToBothScanAndSession() {
