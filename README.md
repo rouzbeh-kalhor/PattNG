@@ -1,5 +1,9 @@
 # PattNG
 
+## Aether Lite — development branch
+
+For current engineering state, build history, open issues and next steps, start with [PROJECT-HANDOFF.md](PROJECT-HANDOFF.md), then [AETHER-LITE.md](AETHER-LITE.md). Original upstream description and attribution follow.
+
 v2rayNG fork for Iranians
 
 **تغییرات v2rayNG:**
